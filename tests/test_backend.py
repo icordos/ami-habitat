@@ -35,6 +35,8 @@ def test_discovery_links_and_typed_property(client):
     assert c.post("/api/scenarios/load", json={"scenario_id": "lamp.json"}).status_code == 200
     graph = Graph().parse(data=c.get("/").text, format="turtle")
     platform = next(graph.subjects(RDF.type, HMAS.HypermediaMASPlatform))
+    assert str(graph.value(platform, TD.title)) == "AmI-Habitat"
+    assert c.get("/openapi.json").json()["info"]["title"] == "AmI-Habitat"
     ws = next(graph.objects(platform, HMAS.hosts))
     graph = Graph().parse(data=c.get(str(ws).split("#")[0]).text, format="turtle")
     artifact = URIRef("http://testserver/workspaces/study/artifacts/study_lamp#artifact")

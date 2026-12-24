@@ -134,7 +134,7 @@ static func mount(view) -> void:
 	var theme := theme_for_hud()
 	var brand := row(panel(ui,theme,Control.PRESET_TOP_LEFT,Rect2(20,20,0,64)),13)
 	picture(brand,"home",MINT,30)
-	brand.add_child(label("RealHome",23,TEXT,true))
+	brand.add_child(label(ProjectSettings.get_setting("application/config/name"),23,TEXT,true))
 	brand.add_child(label("│",19,Color("557080")))
 	picture(brand,"clock",GOLD,18)
 	view.status.add_theme_color_override("font_color",GOLD)

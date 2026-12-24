@@ -30,7 +30,7 @@ Single-room scenarios use a compact footprint with an entrance and no patio.
 
 ## Scene generation
 
-Godot generates an illustrative floor plan and furniture. Only scenario devices and RealHome sensors expose simulated state.
+Godot generates an illustrative floor plan and furniture. Only scenario devices and AmI-Habitat sensors expose simulated state.
 
 Visual configuration lives in `godot/room_styles.json` (room palette, flooring and furnishing style) and `godot/device_catalog.json` (device display names). `house_builder.gd` handles layout and `props.gd` creates furniture and appliance models. `surfaces.gd` draws finishes, `garden.gd` places vegetation, `lighting.gd` controls scene lighting, and `dashboard.gd` builds the interface. Unknown room names receive a furnished fallback; unknown visual device types receive a generic model. The simulator still needs to support their device behavior.
 
@@ -40,7 +40,7 @@ Device indicators and lamps reflect live power state, fans animate when powered,
 
 - `SIMUHOME_ROOT`: external SimuHome checkout for the separate backend; default `../SimuHome`. The source launcher needs a checkout or a [locally generated fallback](../backend/resources/README.md).
 - `SCENARIO_DIR`: directory of episode JSON files; defaults to SimuHome's `data/benchmark`. Subdirectories are supported. Use this for custom generated episodes.
-- `REALHOME_API_URL`: Godot's backend URL; default `http://127.0.0.1:8088`.
+- `AMI_HABITAT_API_URL`: Godot's backend URL (also accepts the older `REALHOME_API_URL`); default `http://127.0.0.1:8088`.
 - `TD_SOSA_PROPERTY_RANGES`: optional JSON object of desired property targets; see [TD-SOSA](td-sosa.md).
 - `GRAPH_SNAPSHOT_DIR`: graph export directory; default `graph_snapshots/` inside this repository.
 

@@ -85,7 +85,8 @@ def test_discovered_light_actions_color_range_validation_and_reload(lab):
     c.post("/api/scenarios/load", json={"scenario_id": "lab308"})
     assert c.get(base + "/properties/brightness").json() == 128
     assert c.get(base + "/properties/state").json() == "off"
-    assert c.post(targets["turn_on"], json={}, headers={"X-RealHome-Revision": str(revision)}).status_code == 409
+    for header in ("X-AmI-Habitat-Revision", "X-RealHome-Revision"):
+        assert c.post(targets["turn_on"], json={}, headers={header: str(revision)}).status_code == 409
     assert c.post("/workspaces/lab308/artifacts/temperature_sensing_308/actions/turn_on", json={}).status_code == 404
 
 

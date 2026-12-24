@@ -90,7 +90,7 @@ def prepare(root, templates):
 
 def verify_core(runtime, *, fallback):
     # A bad Wine drive mapping would silently run the fallback twice.
-    log = (runtime / "realhome.log").read_text(encoding="utf-8")
+    log = (runtime / "ami-habitat.log").read_text(encoding="utf-8")
     core = next((line.split("active core=", 1)[1] for line in log.splitlines() if "active core=" in line), "")
     if not core or core.endswith("simuhome.zip") != fallback:
         raise ValueError(f"Unexpected simulator core {core!r} in {runtime}")

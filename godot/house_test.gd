@@ -45,7 +45,7 @@ func _run() -> void:
 			if a.intersects(b):
 				_fail("Dense scenario device models overlap")
 				return
-	print("REALHOME_HOUSE_OK: %d device types, 7 room styles, dense layout bounds" % types.size())
+	print("AMI_HABITAT_HOUSE_OK: %d device types, 7 room styles, dense layout bounds" % types.size())
 	quit(0)
 
 func _check(result: Dictionary, count: int, room_count: int) -> bool:

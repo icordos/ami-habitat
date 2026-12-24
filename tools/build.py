@@ -228,7 +228,7 @@ def external_imports(simuhome):
 
 def source_fingerprint(root):
     digest = hashlib.sha256()
-    paths = [root / "pyproject.toml", root / "uv.lock", root / "realhome.example.json", root / "THIRD_PARTY.md", root / "docs/DESKTOP.md"]
+    paths = [root / "pyproject.toml", root / "uv.lock", root / "ami-habitat.example.json", root / "THIRD_PARTY.md", root / "docs/DESKTOP.md"]
     for directory in ("godot", "backend", "tools"):
         paths.extend(p for p in (root / directory).rglob("*") if p.is_file()
                      and not any(part in {".godot", "__pycache__"} for part in p.parts)
@@ -299,7 +299,7 @@ def build(root, explicit_version=None, simuhome=None, *, windows_cross=False, do
     source_hash = source_fingerprint(root)
     logs = root / "build/logs" / dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
     logs.mkdir(parents=True)
-    print(f"Building RealHome v{version} ({target})", flush=True)
+    print(f"Building AmI-Habitat v{version} ({target})", flush=True)
     runner, python, env, path = [], sys.executable, None, str
     python_version = platform.python_version()
     if windows_cross:
@@ -325,12 +325,12 @@ def build(root, explicit_version=None, simuhome=None, *, windows_cross=False, do
         if system == "macOS":
             run_checked(["/usr/bin/codesign", "--force", "--sign", "-", str(payload / engine.name)], logs / "engine-sign.log", stage)
         run_checked([str(editor), "--headless", "--path", str(project), "--editor", "--import", "--quit"], logs / "import.log", stage)
-        pack = payload / "realhome.pck"
+        pack = payload / "ami-habitat.pck"
         run_checked([str(editor), "--headless", "--path", str(project), "--export-pack", "Desktop", str(pack)], logs / "export.log", stage)
         if not pack.is_file():
             raise BuildError("Godot did not create a resource pack")
         # PyInstaller runs in the staging directory, including under Wine.
-        command = [*runner, python, "-m", "PyInstaller", "--noconfirm", "--clean", "--onefile", "--noupx", "--name", "RealHome",
+        command = [*runner, python, "-m", "PyInstaller", "--noconfirm", "--clean", "--onefile", "--noupx", "--name", "AmI-Habitat",
                    "--distpath", "dist", "--workpath", "freeze", "--specpath", ".",
                    "--paths", ".", "--add-data", "payload:payload", "--add-data", "VERSION:.",
                    "--add-data", "backend/resources:backend/resources",
@@ -341,21 +341,21 @@ def build(root, explicit_version=None, simuhome=None, *, windows_cross=False, do
         try:
             run_checked(command, logs / "freeze.log", stage, timeout=1200, env=env)
         finally:
-            warnings = stage / "freeze/RealHome/warn-RealHome.txt"
+            warnings = stage / "freeze/AmI-Habitat/warn-AmI-Habitat.txt"
             if warnings.exists():
                 shutil.copy2(warnings, logs / "freeze-warnings.txt")
         artifacts = stage / "artifacts"
         artifacts.mkdir()
-        package = artifacts / f"RealHome-v{version}-{target}"
+        package = artifacts / f"AmI-Habitat-v{version}-{target}"
         package.mkdir()
-        frozen = stage / "dist" / ("RealHome.exe" if system == "Windows" else "RealHome")
+        frozen = stage / "dist" / ("AmI-Habitat.exe" if system == "Windows" else "AmI-Habitat")
         if system == "macOS":
-            app = package / "RealHome.app"
-            executable = app / "Contents/MacOS/RealHome"
+            app = package / "AmI-Habitat.app"
+            executable = app / "Contents/MacOS/AmI-Habitat"
             executable.parent.mkdir(parents=True)
             with (app / "Contents/Info.plist").open("wb") as handle:
-                plistlib.dump({"CFBundleExecutable": "RealHome", "CFBundleName": "RealHome", "CFBundleDisplayName": "RealHome",
-                              "CFBundleIdentifier": "org.realhome.desktop", "CFBundlePackageType": "APPL",
+                plistlib.dump({"CFBundleExecutable": "AmI-Habitat", "CFBundleName": "AmI-Habitat", "CFBundleDisplayName": "AmI-Habitat",
+                              "CFBundleIdentifier": "com.github.icordos.ami-habitat", "CFBundlePackageType": "APPL",
                               "CFBundleShortVersionString": version, "CFBundleVersion": version,
                               "NSHighResolutionCapable": True}, handle)
         else:
@@ -365,7 +365,7 @@ def build(root, explicit_version=None, simuhome=None, *, windows_cross=False, do
         if system == "macOS":
             run_checked(["/usr/bin/codesign", "--force", "--sign", "-", "--timestamp=none", str(app)], logs / "sign.log", stage)
             run_checked(["/usr/bin/codesign", "--verify", "--deep", "--strict", str(app)], logs / "signature.log", stage)
-        shutil.copy2(root / "realhome.example.json", package / "realhome.json")
+        shutil.copy2(root / "ami-habitat.example.json", package / "ami-habitat.json")
         shutil.copy2(root / "THIRD_PARTY.md", package / "THIRD_PARTY.md")
         shutil.copy2(root / "docs/DESKTOP.md", package / "README.md")
         with socket.socket() as probe:

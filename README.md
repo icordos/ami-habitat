@@ -1,6 +1,6 @@
-# RealHome
+# AmI-Habitat
 
-**Walk through a simulated smart home and give an agent the keys to the same devices.** RealHome pairs an isometric Godot scene with a Python server that runs [SimuHome](https://github.com/holi-lab/SimuHome). A resident can switch on a lamp in the room, an agent can open the blinds over HASP, and both see the same indoor light reading.
+**Walk through a simulated smart home and give an agent the keys to the same devices.** AmI-Habitat pairs an isometric Godot scene with a Python server that runs [SimuHome](https://github.com/holi-lab/SimuHome). A resident can switch on a lamp in the room, an agent can open the blinds over HASP, and both see the same indoor light reading.
 
 ![Lab 308 in the evening, with the resident at the entrance and live device readings on the right](docs/lab308-evening.png)
 
@@ -8,12 +8,12 @@
 
 ## Try Lab 308
 
-RealHome starts in [Lab 308](docs/lab308-mapping.md), a single room with a color light, motorized blinds and five sensors. No Home Assistant installation, API key or language model is required.
+AmI-Habitat starts in [Lab 308](docs/lab308-mapping.md), a single room with a color light, motorized blinds and five sensors. No Home Assistant installation, API key or language model is required.
 
 1. Walk inside with **WASD** or the arrow keys. Watch the people counter change.
 2. Approach the lamp, face it and press **F**. Use the inspector to set full brightness. With the blinds closed, indoor light rises from **250 to 750 lux**.
 3. Open the blinds. The light sensor follows their position over **30 simulation seconds**, reaching **1,500 lux** with the lamp still at full power.
-4. Pick a SimuHome JSON episode and select **Load home** to explore a different layout. RealHome generates the rooms, devices and sensors from the selected episode.
+4. Pick a SimuHome JSON episode and select **Load home** to explore a different layout. AmI-Habitat generates the rooms, devices and sensors from the selected episode.
 
 ![A furnished multi-room home generated from a SimuHome episode](docs/house-preview.png)
 
@@ -31,9 +31,9 @@ uv run --locked python -m backend.desktop --godot /path/to/godot
 
 Replace `/path/to/godot` with the editor executable. On macOS this is typically `/Applications/Godot.app/Contents/MacOS/Godot`. The launcher starts the local server and opens Godot. Closing the window stops both.
 
-The [example configuration](realhome.example.json) uses port `8088` and `../SimuHome`. To override it, copy the example to `realhome.json` and edit the copy. Relative paths resolve from the configuration file. The [generated fallback](backend/resources/README.md) keeps Lab 308 available if the checkout moves. Extra episodes come from the checkout's `data/benchmark` folder or your configured `scenario_dir`.
+The [example configuration](ami-habitat.example.json) uses port `8088` and `../SimuHome`. To override it, copy the example to `ami-habitat.json` and edit the copy. Relative paths resolve from the configuration file. The [generated fallback](backend/resources/README.md) keeps Lab 308 available if the checkout moves. Extra episodes come from the checkout's `data/benchmark` folder or your configured `scenario_dir`.
 
-For a packaged Windows, Linux or macOS build, unpack the ZIP and open RealHome with `realhome.json` alongside it. See [desktop configuration](docs/DESKTOP.md) and [building from source](docs/BUILDING.md).
+For a packaged Windows, Linux or macOS build, unpack the ZIP and open AmI-Habitat with `ami-habitat.json` alongside it. See [desktop configuration](docs/DESKTOP.md) and [building from source](docs/BUILDING.md).
 
 ## Run the API alone
 

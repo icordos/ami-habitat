@@ -15,7 +15,7 @@ SIMUHOME = Path(os.environ.get("SIMUHOME_ROOT", Path(__file__).resolve().parents
 
 
 def write_config(directory, **values):
-    path = directory / "realhome.json"
+    path = directory / "ami-habitat.json"
     path.write_text(json.dumps({"simuhome_dir": str(SIMUHOME), **values}))
     return path
 
@@ -54,8 +54,8 @@ def test_config_paths_and_strict_validation(tmp_path, monkeypatch):
 
 
 def test_portable_example_and_local_override(tmp_path, monkeypatch):
-    example = Path(__file__).resolve().parents[1] / "realhome.example.json"
-    config = tmp_path / "realhome.example.json"
+    example = Path(__file__).resolve().parents[1] / "ami-habitat.example.json"
+    config = tmp_path / "ami-habitat.example.json"
     config.write_bytes(example.read_bytes())
     monkeypatch.setattr(desktop, "application_directory", lambda: tmp_path)
     assert desktop.default_config() == config
@@ -63,8 +63,12 @@ def test_portable_example_and_local_override(tmp_path, monkeypatch):
     assert settings == desktop.Settings()
     assert simulator == tmp_path.parent / "SimuHome"
     monkeypatch.setattr(sys, "frozen", True, raising=False)
-    assert desktop.default_config() == tmp_path / "realhome.json"
+    assert desktop.default_config() == tmp_path / "ami-habitat.json"
+    legacy = tmp_path / "realhome.json"
+    legacy.write_text('{"port": 9898}')
+    assert desktop.default_config() == legacy
     monkeypatch.setattr(sys, "frozen", False)
+    assert desktop.default_config() == legacy
     local = write_config(tmp_path, port=9095)
     assert desktop.default_config() == local
     assert desktop.load_settings(local)[0].port == 9095
@@ -107,12 +111,13 @@ print("FALLBACK_PASS")
 
 def test_frozen_config_location_and_library_isolation(tmp_path, monkeypatch):
     monkeypatch.setattr(sys, "frozen", True, raising=False)
-    monkeypatch.setattr(sys, "executable", str(tmp_path / "RealHome.app/Contents/MacOS/RealHome"))
+    monkeypatch.setattr(sys, "executable", str(tmp_path / "AmI-Habitat.app/Contents/MacOS/AmI-Habitat"))
     assert desktop.application_directory() == tmp_path
     monkeypatch.setenv("LD_LIBRARY_PATH", "/tmp/_MEIxxx")
     monkeypatch.setenv("LD_LIBRARY_PATH_ORIG", "/system/libraries")
     env = desktop.child_environment(9191)
-    assert env["REALHOME_API_URL"] == "http://127.0.0.1:9191"
+    assert env["AMI_HABITAT_API_URL"] == "http://127.0.0.1:9191"
+    assert env["REALHOME_API_URL"] == env["AMI_HABITAT_API_URL"]
     assert env["LD_LIBRARY_PATH"] == "/system/libraries"
     monkeypatch.delenv("LD_LIBRARY_PATH_ORIG")
     assert "LD_LIBRARY_PATH" not in desktop.child_environment(9191)
@@ -136,7 +141,7 @@ def test_real_backend_lifecycle_and_configured_client_port(tmp_path, monkeypatch
     child_script = tmp_path / "viewer.py"
     child_script.write_text('''import json
 import os, os, sys, urllib.request
-base = os.environ['REALHOME_API_URL']
+base = os.environ['AMI_HABITAT_API_URL']
 state = json.load(urllib.request.urlopen(base + '/api/state'))
 assert state['scenario_id'] == 'lab308'
 assert len(state['rooms']['lab308']['devices']) == 7

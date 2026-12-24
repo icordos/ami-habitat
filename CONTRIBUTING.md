@@ -1,6 +1,6 @@
-# Contributing to RealHome
+# Contributing to AmI-Habitat
 
-Use the [source setup](README.md#run-from-source) with the pinned SimuHome checkout. Keep local settings in `realhome.json`. Exclude credentials, device histories, generated builds and third-party checkouts from patches.
+Use the [source setup](README.md#run-from-source) with the pinned SimuHome checkout. Keep local settings in `ami-habitat.json`. Exclude credentials, device histories, generated builds and third-party checkouts from patches.
 
 ## Python tests
 
@@ -23,13 +23,13 @@ godot --headless --path godot --script res://character_test.gd
 godot --headless --path godot --script res://interaction_test.gd
 ```
 
-The smoke test loads two scenarios into the running backend and checks scene replacement, sensor/appliance inspectors and 3D picking. A windowed run (omit `--headless`) also saves previews to `user://realhome-house.png` and `user://realhome-lab308-exact.png` in the Godot user data directory. The offline house test covers 25 visual device types, seven room styles, and bounds/overlap checks for dense layouts.
+The smoke test loads two scenarios into the running backend and checks scene replacement, sensor/appliance inspectors and 3D picking. A windowed run (omit `--headless`) also saves previews to `user://ami-habitat-house.png` and `user://ami-habitat-lab308-exact.png` in the Godot user data directory. The offline house test covers 25 visual device types, seven room styles, and bounds/overlap checks for dense layouts.
 
-The character test checks keyboard movement, entry/exit through every room's doorway, solid walls, live HASP presence values, and occupancy reset on scenario replacement. A windowed run saves `user://realhome-character.png`. Backend tests also cover multiple residents, lease expiry, RDF sensor types and stale reports.
+The character test checks keyboard movement, entry/exit through every room's doorway, solid walls, live HASP presence values, and occupancy reset on scenario replacement. A windowed run saves `user://ami-habitat-character.png`. Backend tests also cover multiple residents, lease expiry, RDF sensor types and stale reports.
 
-The interaction test checks proximity, facing, obstruction, F/click actions, external state updates, blind motion controls, and stale-action cancellation against a running backend. A windowed run saves `user://realhome-interaction.png`.
+The interaction test checks proximity, facing, obstruction, F/click actions, external state updates, blind motion controls, and stale-action cancellation against a running backend. A windowed run saves `user://ami-habitat-interaction.png`.
 
-Set `REALHOME_TEST_SCENARIO=lab308` when running the character test to exercise the built-in lab. Backend tests verify default startup without episode files, coexistence with dynamic scenarios, and clean switching back to the built-in.
+Set `AMI_HABITAT_TEST_SCENARIO=lab308` when running the character test to exercise the built-in lab. Backend tests verify default startup without episode files, coexistence with dynamic scenarios, and clean switching back to the built-in.
 
 ## Pull requests
 

@@ -65,7 +65,7 @@ def build_graph(base, snapshot, room_id=None, artifact_id=None, *, full=False, r
         g.add((security, RDF.type, SEC.NoSecurityScheme))
         return subject
 
-    platform = thing(base + "/", "platform", HMAS.HypermediaMASPlatform, "RealHome")
+    platform = thing(base + "/", "platform", HMAS.HypermediaMASPlatform, "AmI-Habitat")
     g.add((URIRef(base), HMAS.isProfileOf, platform))
     g.add((URIRef(base), RDF.type, HMAS.ResourceProfile))
     for rid, room in snapshot["rooms"].items():

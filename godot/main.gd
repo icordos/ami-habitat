@@ -59,9 +59,11 @@ var interaction_busy := false
 
 
 func _ready() -> void:
-	get_window().title = "RealHome v%s" % ProjectSettings.get_setting("application/config/version", "dev")
+	get_window().title = "%s v%s" % [ProjectSettings.get_setting("application/config/name"), ProjectSettings.get_setting("application/config/version", "dev")]
 	device_names = JSON.parse_string(FileAccess.get_file_as_string("res://device_catalog.json"))
-	var configured := OS.get_environment("REALHOME_API_URL")
+	var configured := OS.get_environment("AMI_HABITAT_API_URL")
+	if configured.is_empty():
+		configured = OS.get_environment("REALHOME_API_URL")
 	if not configured.is_empty():
 		base_url = configured.trim_suffix("/")
 	add_child(world)
@@ -128,7 +130,7 @@ func _api(path: String, method: int = HTTPClient.METHOD_GET, payload: Dictionary
 	busy = true
 	load_button.disabled = path != "/api/state"
 	refresh_button.disabled = true
-	var err := request.request(base_url + path, ["Content-Type: application/json", "X-RealHome-Revision: " + str(revision)], method,
+	var err := request.request(base_url + path, ["Content-Type: application/json", "X-AmI-Habitat-Revision: " + str(revision)], method,
 		JSON.stringify(payload) if method == HTTPClient.METHOD_POST else "")
 	if err != OK:
 		busy = false

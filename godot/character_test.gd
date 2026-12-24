@@ -27,7 +27,9 @@ func _run() -> void:
 		await process_frame
 	await _check(view.picker.item_count > 0, "Backend catalog unavailable")
 	view.picker.select(view.picker.item_count - 1)
-	var scenario := OS.get_environment("REALHOME_TEST_SCENARIO")
+	var scenario := OS.get_environment("AMI_HABITAT_TEST_SCENARIO")
+	if scenario.is_empty():
+		scenario = OS.get_environment("REALHOME_TEST_SCENARIO")
 	if not scenario.is_empty():
 		var found := false
 		for i in range(view.picker.item_count):
@@ -67,7 +69,7 @@ func _run() -> void:
 		if DisplayServer.get_name() != "headless":
 			await create_timer(0.1).timeout # Allow deferred UI text/layout to reach the frame.
 			RenderingServer.force_draw()
-			root.get_texture().get_image().save_png("user://realhome-character.png")
+			root.get_texture().get_image().save_png("user://ami-habitat-character.png")
 		resident.manual_direction = -direction
 		await create_timer(0.6).timeout
 		resident.manual_direction = Vector3.ZERO
@@ -93,5 +95,5 @@ func _run() -> void:
 	await _check(view.resident.current_room.is_empty(), "Scenario reload kept old room presence")
 	for room in view.last_state["rooms"].values():
 		await _check(room["presence"]["state"] == false, "Scenario reload kept stale occupancy")
-	print("REALHOME_CHARACTER_OK rooms=%d keyboard=ok walls=ok HASP=ok reset=ok" % view.room_labels.size())
+	print("AMI_HABITAT_CHARACTER_OK rooms=%d keyboard=ok walls=ok HASP=ok reset=ok" % view.room_labels.size())
 	quit(0)

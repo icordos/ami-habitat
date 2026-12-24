@@ -1,1 +1,1 @@
-"""RealHome backend."""
+"""AmI-Habitat backend."""

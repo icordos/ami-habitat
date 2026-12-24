@@ -20,7 +20,7 @@ make build-windows BUILD_ARGS="--version 0.1.7 --downloads-dir /path/to/download
 
 The Mac editor exports the Windows resource pack. The builder extracts the Windows Godot runtime from the verified template archive, then runs Windows Python and PyInstaller under a dedicated Wine prefix in `.build-cache/windows-cross`. The first run downloads pinned Wine and Python archives and verifies their SHA-256 digests. The Windows dependencies come from `uv.lock`. The build runs both headless startup checks under Wine and checks which simulator core actually loaded. The manifest identifies the host and test environment. Use the Windows CI job for native Windows validation and check graphics on a Windows desktop before distribution.
 
-The output is in `build/v<version>/Windows-x86_64/`. Unzip the package on Windows and keep `realhome.json` beside `RealHome.exe`. The end user does not need Wine. To load external scenarios, set `simuhome_dir` to a Windows checkout such as `C:/Projects/SimuHome`. The bundled Lab 308 runs without an external checkout.
+The output is in `build/v<version>/Windows-x86_64/`. Unzip the package on Windows and keep `ami-habitat.json` beside `AmI-Habitat.exe`. The end user does not need Wine. To load external scenarios, set `simuhome_dir` to a Windows checkout such as `C:/Projects/SimuHome`. The bundled Lab 308 runs without an external checkout.
 
 ## Native commands
 
@@ -47,18 +47,18 @@ Native builds can then use the cached dependencies offline. Cache paths are `.bu
 ## Outputs and versioning
 
 ```text
-build/v0.1.1/macOS-arm64/
-  RealHome-v0.1.1-macOS-arm64/
-    RealHome.app/
-    realhome.json
+build/v0.1.9/macOS-arm64/
+  AmI-Habitat-v0.1.9-macOS-arm64/
+    AmI-Habitat.app/
+    ami-habitat.json
     README.md
     THIRD_PARTY.md
-  RealHome-v0.1.1-macOS-arm64.zip
+  AmI-Habitat-v0.1.9-macOS-arm64.zip
   build.json
   SHA256SUMS.txt
 ```
 
-Windows uses `Windows-x86_64` / `RealHome.exe`; Linux uses `Linux-x86_64` or `Linux-arm64` / `RealHome`. The macOS bundle has one launcher executable containing the Python server, Godot runtime, and resource pack.
+Windows uses `Windows-x86_64` / `AmI-Habitat.exe`; Linux uses `Linux-x86_64` or `Linux-arm64` / `AmI-Habitat`. The macOS bundle has one launcher executable containing the Python server, Godot runtime, and resource pack.
 
 `VERSION` records the latest successful release. A default build increments PATCH beyond both `VERSION` and existing version directories. `--version 0.2.0` gives different native build machines the same release version. Existing version/target outputs are never overwritten, and a cross-platform file lock prevents concurrent setup/build commands in one checkout. A failed build leaves diagnostics in `build/logs/` and does not advance `VERSION`.
 

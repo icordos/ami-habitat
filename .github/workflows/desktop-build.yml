@@ -25,7 +25,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          path: realhome
+          path: ami-habitat
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -39,35 +39,35 @@ jobs:
           python-version: '3.13'
       - uses: actions/cache@v4
         with:
-          path: realhome/.build-cache
+          path: ami-habitat/.build-cache
           key: godot-4.3-${{ runner.os }}-${{ runner.arch }}-v1
       - name: Install build and test dependencies
-        working-directory: realhome
+        working-directory: ami-habitat
         run: uv sync --locked --group build
       - name: Test
-        working-directory: realhome
+        working-directory: ami-habitat
         env:
           SIMUHOME_ROOT: ${{ github.workspace }}/SimuHome
         run: uv run --locked --group build pytest -q
       - name: Prepare Godot
-        working-directory: realhome
+        working-directory: ami-habitat
         run: uv run --locked --group build tools/build.py setup
       - name: Build and smoke-test executable
-        working-directory: realhome
+        working-directory: ami-habitat
         env:
           RELEASE_VERSION: ${{ inputs.version }}
         shell: bash
         run: uv run --locked --group build tools/build.py build --version "$RELEASE_VERSION" --simuhome-dir ../SimuHome
       - uses: actions/upload-artifact@v4
         with:
-          name: RealHome-${{ runner.os }}-${{ runner.arch }}
+          name: AmI-Habitat-${{ runner.os }}-${{ runner.arch }}
           path: |
-            realhome/build/v*/**/*.zip
-            realhome/build/v*/**/build.json
-            realhome/build/v*/**/SHA256SUMS.txt
+            ami-habitat/build/v*/**/*.zip
+            ami-habitat/build/v*/**/build.json
+            ami-habitat/build/v*/**/SHA256SUMS.txt
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: logs-${{ runner.os }}-${{ runner.arch }}
-          path: realhome/build/logs/
+          path: ami-habitat/build/logs/

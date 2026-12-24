@@ -34,7 +34,7 @@ def application_directory():
         return Path(__file__).resolve().parents[1]
     executable = Path(sys.executable).resolve()
     # Finder starts an app with an unrelated working directory. Keep configuration
-    # outside the signed bundle, beside RealHome.app rather than inside extraction.
+    # outside the signed bundle, beside AmI-Habitat.app rather than inside extraction.
     if executable.parent.name == "MacOS" and executable.parent.parent.name == "Contents":
         return executable.parents[3]
     return executable.parent
@@ -42,16 +42,19 @@ def application_directory():
 
 def default_config():
     directory = application_directory()
-    local = directory / "realhome.json"
+    local = directory / "ami-habitat.json"
+    legacy = directory / "realhome.json"
+    if not local.exists() and legacy.is_file():
+        return legacy
     if not getattr(sys, "frozen", False) and not local.exists():
-        return directory / "realhome.example.json"
+        return directory / "ami-habitat.example.json"
     return local
 
 
 def load_settings(path):
     path = Path(path).expanduser().resolve()
     if not path.exists():
-        raise ValueError(f"Configuration file not found: {path}. Copy realhome.json beside the app or use --config PATH.")
+        raise ValueError(f"Configuration file not found: {path}. Copy ami-habitat.json beside the app or use --config PATH.")
     try:
         settings = Settings.model_validate_json(path.read_text(encoding="utf-8"))
     except (ValidationError, UnicodeError) as exc:
@@ -71,15 +74,16 @@ def load_settings(path):
 
 def user_data_directory():
     if sys.platform == "win32":
-        return Path(os.getenv("LOCALAPPDATA", Path.home() / "AppData/Local")) / "RealHome"
+        return Path(os.getenv("LOCALAPPDATA", Path.home() / "AppData/Local")) / "AmI-Habitat"
     if sys.platform == "darwin":
-        return Path.home() / "Library/Application Support/RealHome"
-    return Path(os.getenv("XDG_STATE_HOME", Path.home() / ".local/state")) / "realhome"
+        return Path.home() / "Library/Application Support/AmI-Habitat"
+    return Path(os.getenv("XDG_STATE_HOME", Path.home() / ".local/state")) / "ami-habitat"
 
 
 def child_environment(port):
     env = os.environ.copy()
-    env["REALHOME_API_URL"] = f"http://127.0.0.1:{port}"
+    env["AMI_HABITAT_API_URL"] = f"http://127.0.0.1:{port}"
+    env["REALHOME_API_URL"] = env["AMI_HABITAT_API_URL"]
     # An independently built Godot must not load PyInstaller's Python libraries.
     if getattr(sys, "frozen", False):
         for key in ("LD_LIBRARY_PATH", "LIBPATH"):
@@ -108,7 +112,7 @@ def frontend_command(godot=None, smoke=False):
     if getattr(sys, "frozen", False):
         payload = Path(sys._MEIPASS) / "payload"
         engine = payload / ("Godot.exe" if os.name == "nt" else "Godot")
-        command = [str(engine), "--main-pack", str(payload / "realhome.pck")]
+        command = [str(engine), "--main-pack", str(payload / "ami-habitat.pck")]
     else:
         if not godot:
             raise ValueError("Source launcher requires --godot PATH (or GODOT). Packaged releases include Godot.")
@@ -127,7 +131,7 @@ def run(config, *, godot=None, smoke=False, data_dir=None):
     command = frontend_command(godot, smoke)
     data_dir = Path(data_dir) if data_dir else user_data_directory()
     data_dir.mkdir(parents=True, exist_ok=True)
-    log_path = data_dir / "realhome.log"
+    log_path = data_dir / "ami-habitat.log"
     logging.basicConfig(filename=log_path, level=logging.INFO, force=True,
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     runtime = None
@@ -166,7 +170,7 @@ def run(config, *, godot=None, smoke=False, data_dir=None):
 
         for sig in (signal.SIGINT, signal.SIGTERM):
             previous_signals[sig] = signal.signal(sig, lambda *_: interrupted.set())
-        worker = threading.Thread(target=serve, name="realhome-hasp", daemon=True)
+        worker = threading.Thread(target=serve, name="ami-habitat-hasp", daemon=True)
         worker.start()
         deadline = time.monotonic() + 30
         while not server.started:
@@ -177,7 +181,7 @@ def run(config, *, godot=None, smoke=False, data_dir=None):
             if time.monotonic() > deadline:
                 raise RuntimeError(f"HASP startup timed out; see {log_path}")
             time.sleep(0.05)
-        logging.info("RealHome %s ready at http://127.0.0.1:%s/; configured SimuHome=%s; active core=%s",
+        logging.info("AmI-Habitat %s ready at http://127.0.0.1:%s/; configured SimuHome=%s; active core=%s",
                      version(), settings.port, simulator, runtime.simulator_root)
         with (data_dir / "godot.log").open("w", encoding="utf-8") as output:
             child = start_frontend(command, child_environment(settings.port), output)
@@ -219,12 +223,12 @@ def run(config, *, godot=None, smoke=False, data_dir=None):
 
 def show_error(message):
     if sys.stderr is not None:
-        print(f"RealHome: {message}", file=sys.stderr)
+        print(f"AmI-Habitat: {message}", file=sys.stderr)
     if getattr(sys, "frozen", False):
         if os.name == "nt":
-            ctypes.windll.user32.MessageBoxW(None, message, "RealHome startup failed", 0x10)
+            ctypes.windll.user32.MessageBoxW(None, message, "AmI-Habitat startup failed", 0x10)
         elif sys.platform == "darwin":
-            subprocess.run(["/usr/bin/osascript", "-e", 'on run argv\ndisplay alert "RealHome startup failed" message (item 1 of argv) as critical\nend run', message], check=False)
+            subprocess.run(["/usr/bin/osascript", "-e", 'on run argv\ndisplay alert "AmI-Habitat startup failed" message (item 1 of argv) as critical\nend run', message], check=False)
 
 
 def main():
@@ -239,7 +243,7 @@ def main():
         return run(args.config, godot=args.godot, smoke=args.smoke_test, data_dir=args.data_dir)
     except Exception as exc:
         if args.smoke_test:
-            print(f"RealHome: {exc}", file=sys.stderr)
+            print(f"AmI-Habitat: {exc}", file=sys.stderr)
         else:
             show_error(str(exc))
         return 1

@@ -1,8 +1,8 @@
 config_version=5
 
 [application]
-config/name="RealHome"
-config/version="0.1.8"
+config/name="AmI-Habitat"
+config/version="0.1.9"
 run/main_scene="res://main.tscn"
 config/features=PackedStringArray("4.3", "GL Compatibility")
 

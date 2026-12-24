@@ -2,7 +2,7 @@
 
 ## SimuHome
 
-RealHome uses [SimuHome](https://github.com/holi-lab/SimuHome/tree/83d28837b69f0cbf1bc02ed5334cb8b561a9d54d) by Gyuhyeon Seo, Jungwoo Yang, Junseong Pyo, Nalim Kim, Jonggeun Lee and Yohan Jo. See their ICLR 2026 paper [SimuHome](https://openreview.net/forum?id=LCS1WsGvha) and the project's [CC BY-NC-ND 4.0 notice](https://github.com/holi-lab/SimuHome/tree/83d28837b69f0cbf1bc02ed5334cb8b561a9d54d#license).
+AmI-Habitat uses [SimuHome](https://github.com/holi-lab/SimuHome/tree/83d28837b69f0cbf1bc02ed5334cb8b561a9d54d) by Gyuhyeon Seo, Jungwoo Yang, Junseong Pyo, Nalim Kim, Jonggeun Lee and Yohan Jo. See their ICLR 2026 paper [SimuHome](https://openreview.net/forum?id=LCS1WsGvha) and the project's [CC BY-NC-ND 4.0 notice](https://github.com/holi-lab/SimuHome/tree/83d28837b69f0cbf1bc02ed5334cb8b561a9d54d#license).
 
 The Git checkout excludes SimuHome source and benchmark episodes. Desktop builds package a subset of the selected simulator checkout for offline use. The bundler copies the domain and application Python files and adds empty package initializers where needed. Check the upstream terms and permissions before distributing an executable or a generated fallback archive.
 

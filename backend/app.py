@@ -49,7 +49,7 @@ def create_app(runtime=None, *, graph_snapshot_dir=None, hasp_variant=None, hasp
         finally:
             app.state.runtime.close()
 
-    app = FastAPI(title="RealHome", version=version(), lifespan=lifespan)
+    app = FastAPI(title="AmI-Habitat", version=version(), lifespan=lifespan)
 
     def snapshot():
         try:
@@ -296,9 +296,11 @@ def create_app(runtime=None, *, graph_snapshot_dir=None, hasp_variant=None, hasp
     @app.post("/workspaces/{room_id}/artifacts/{artifact_id}/actions/{action}")
     @app.post("/workspaces/{room_id}/artifacts/{artifact_id}/ha/{ha_domain}/{action}")
     async def invoke_action(room_id: str, artifact_id: str, action: str, request: Request,
-                            args: dict = Body(default={}), x_realhome_revision: int | None = Header(default=None)):
+                            args: dict = Body(default={}),
+                            revision: int | None = Header(default=None, alias="X-AmI-Habitat-Revision"),
+                            legacy_revision: int | None = Header(default=None, alias="X-RealHome-Revision", include_in_schema=False)):
         state = await run_in_threadpool(published)
-        if x_realhome_revision is not None and x_realhome_revision != state["revision"]:
+        if any(value is not None and value != state["revision"] for value in (revision, legacy_revision)):
             raise HTTPException(409, "Scenario changed")
         aid, item = item_for(state, room_id, artifact_id)
         key = domain(item)

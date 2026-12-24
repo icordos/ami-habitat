@@ -35,7 +35,7 @@ func _run() -> void:
 	if DisplayServer.get_name() != "headless":
 		await create_timer(0.35).timeout
 		RenderingServer.force_draw()
-		root.get_texture().get_image().save_png("user://realhome-day.png")
+		root.get_texture().get_image().save_png("user://ami-habitat-day.png")
 	if view.query.text.is_empty() or view.query.size.y < 20:
 		push_error("Missing or clipped scenario request")
 		quit(1)
@@ -49,7 +49,7 @@ func _run() -> void:
 	if DisplayServer.get_name() != "headless":
 		await create_timer(0.15).timeout
 		RenderingServer.force_draw()
-		root.get_texture().get_image().save_png("user://realhome-evening.png")
+		root.get_texture().get_image().save_png("user://ami-habitat-evening.png")
 	toggle.pressed.emit()
 	if reading.text != "250 lx" or view.revision != first_revision:
 		push_error("View lighting changed the active simulation")
@@ -101,7 +101,7 @@ func _run() -> void:
 	if DisplayServer.get_name() != "headless":
 		await create_timer(0.1).timeout
 		RenderingServer.force_draw()
-		root.get_texture().get_image().save_png("user://realhome-lab308-exact.png")
+		root.get_texture().get_image().save_png("user://ami-habitat-lab308-exact.png")
 	view.picker.select(view.picker.item_count - 1)
 	await view._load_selected()
 	if view.revision <= first_revision:
@@ -135,6 +135,6 @@ func _run() -> void:
 	await create_timer(1.2).timeout
 	if DisplayServer.get_name() != "headless":
 		RenderingServer.force_draw()
-		root.get_texture().get_image().save_png("user://realhome-house.png")
-	print("REALHOME_SMOKE_OK rooms=%d devices=%d revision=%d" % [view.room_labels.size(), view.device_meshes.size(), view.revision])
+		root.get_texture().get_image().save_png("user://ami-habitat-house.png")
+	print("AMI_HABITAT_SMOKE_OK rooms=%d devices=%d revision=%d" % [view.room_labels.size(), view.device_meshes.size(), view.revision])
 	quit(0)

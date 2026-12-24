@@ -72,7 +72,7 @@ func _run() -> void:
 	await _check(view.interaction_target["choices"][0]["action"] == "turn_off", "External light update left stale prompt")
 	if DisplayServer.get_name() != "headless":
 		RenderingServer.force_draw()
-		root.get_texture().get_image().save_png("user://realhome-interaction.png")
+		root.get_texture().get_image().save_png("user://ami-habitat-interaction.png")
 	view.resident.model.rotation.y = 0
 	await _settle(view)
 	await _check(view.interaction_target.is_empty() and not view.interaction_panel.visible, "Facing away must hide actions")
@@ -114,5 +114,5 @@ func _run() -> void:
 	await view._invoke_context("lights_308", "turn_on", old_revision)
 	state = await view._api("/workspaces/lab308/artifacts/lights_308/properties/state")
 	await _check(state == "off", "Stale scenario action executed")
-	print("REALHOME_INTERACTION_OK facing=ok reach=ok obstruction=ok input=ok state=ok actions=ok stale=ok")
+	print("AMI_HABITAT_INTERACTION_OK facing=ok reach=ok obstruction=ok input=ok state=ok actions=ok stale=ok")
 	quit(0)

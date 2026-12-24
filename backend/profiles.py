@@ -1,4 +1,4 @@
-"""Local HASP deployment profiles. RealHome owns the simulator and listener."""
+"""Local HASP deployment profiles. AmI-Habitat owns the simulator and listener."""
 import os
 from pathlib import Path
 from typing import Annotated, Literal

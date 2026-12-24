@@ -91,9 +91,9 @@ def test_wine_paths_and_smoke_checks(tmp_path):
     from tools import windows_cross
     if build.os.name != "nt":
         assert windows_cross.windows_path("/Users/a b/SimuHome") == r"Z:\Users\a b\SimuHome"
-    log = tmp_path / "realhome.log"
+    log = tmp_path / "ami-habitat.log"
     for fallback, path in [(True, r"C:\Temp\resources\simuhome.zip"), (False, r"Z:\src\SimuHome")]:
-        log.write_text(f"RealHome ready; active core={path}\n")
+        log.write_text(f"AmI-Habitat ready; active core={path}\n")
         windows_cross.verify_core(tmp_path, fallback=fallback)
         with pytest.raises(ValueError):
             windows_cross.verify_core(tmp_path, fallback=not fallback)

@@ -2,7 +2,7 @@
 
 Use `HASP_VARIANT=legacy` or the `X-HASP-Variant: legacy` header for the graph documented here. The default [current HASP API](hasp-contract.md) uses room variables and SAREF commands.
 
-RealHome implements the extension used by the local AmI/HASP code, whose namespace is **`https://example.org/hmas/td-sosa-ext#`**. This is the project's extension vocabulary, not a claim of universal TD-SOSA standard conformance.
+AmI-Habitat implements the extension used by the local AmI/HASP code, whose namespace is **`https://example.org/hmas/td-sosa-ext#`**. This is the project's extension vocabulary, not a claim of universal TD-SOSA standard conformance.
 
 Artifact Turtle profiles include `ObservablePropertyAffordance`, `ActuatablePropertyAffordance` for affected readings, `affordsProperty`, SOSA properties/features of interest, SSN property links, QUDT units, action `hasEffectActuation` links, directions, and OWL-Time settling durations. Units and numeric limits retain the actual reading's scale. No effect amount is invented. Legacy discovery keeps `isObservable=false` for older clients. The server also accepts direct focus and WebSub registrations.
 

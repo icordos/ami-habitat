@@ -16,7 +16,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          path: realhome
+          path: ami-habitat
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -28,5 +28,5 @@ jobs:
         with:
           python-version: '3.13'
       - name: Test backend, launcher and packaging tools
-        working-directory: realhome
+        working-directory: ami-habitat
         run: uv run --locked --group build pytest -q -rs

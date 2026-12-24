@@ -1,4 +1,5 @@
 # Local settings, data and credentials
+/ami-habitat.json
 /realhome.json
 .env
 .env.*

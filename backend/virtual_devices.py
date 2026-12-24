@@ -32,7 +32,7 @@ class VirtualDevice(Device):
             device_type = ("person_counter" if self.is_counter else
                            {"illuminance": "illuminance_sensor", "temperature": "temperature_sensor",
                             "timestamp": "clock_sensor"}[self.sensor_class])
-        super().__init__(device_id, device_type, BasicInformationCluster("RealHome", 0, device_id, 0))
+        super().__init__(device_id, device_type, BasicInformationCluster("AmI-Habitat", 0, device_id, 0))
         self.values = {}
         self.actions = {}
         self.position = 0.0

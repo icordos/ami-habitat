@@ -1,0 +1,11 @@
+{
+  "lab308": {"floor": "wood", "color": "d6a16c", "wall": "edd0a4", "accent": "d56941", "furnishing": "office"},
+  "living": {"floor": "wood", "color": "bb946c", "wall": "e4e7db", "accent": "608b80", "furnishing": "living"},
+  "dining": {"floor": "wood", "color": "c7a57e", "wall": "eae4d7", "accent": "bc7960", "furnishing": "dining"},
+  "kitchen": {"floor": "tile", "color": "d8d3c3", "wall": "dce4db", "accent": "72968a", "furnishing": "kitchen"},
+  "bath": {"floor": "tile", "color": "96b4b1", "wall": "e3ece7", "accent": "74938f", "furnishing": "bath"},
+  "utility": {"floor": "tile", "color": "b5b8b0", "wall": "e3e4db", "accent": "9daba0", "furnishing": "utility"},
+  "bed": {"floor": "wood", "color": "c6a37c", "wall": "e7ded5", "accent": "ab7c77", "furnishing": "bedroom"},
+  "office": {"floor": "wood", "color": "bd986f", "wall": "e2e7df", "accent": "6d889a", "furnishing": "office"},
+  "default": {"floor": "wood", "color": "c6a57e", "wall": "e8e5da", "accent": "8f9e7e", "furnishing": "living"}
+}

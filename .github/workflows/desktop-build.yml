@@ -1,0 +1,73 @@
+name: Desktop builds
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Shared release version (MAJOR.MINOR.PATCH)
+        required: true
+      simuhome_repository:
+        description: SimuHome repository (owner/repository)
+        default: holi-lab/SimuHome
+        required: true
+      simuhome_ref:
+        description: SimuHome commit or branch
+        required: true
+        default: 83d28837b69f0cbf1bc02ed5334cb8b561a9d54d
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-22.04, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: realhome
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ inputs.simuhome_repository }}
+          ref: ${{ inputs.simuhome_ref }}
+          token: ${{ secrets.SIMUHOME_TOKEN || github.token }}
+          path: SimuHome
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: '3.13'
+      - uses: actions/cache@v4
+        with:
+          path: realhome/.build-cache
+          key: godot-4.3-${{ runner.os }}-${{ runner.arch }}-v1
+      - name: Install build and test dependencies
+        working-directory: realhome
+        run: uv sync --locked --group build
+      - name: Test
+        working-directory: realhome
+        env:
+          SIMUHOME_ROOT: ${{ github.workspace }}/SimuHome
+        run: uv run --locked --group build pytest -q
+      - name: Prepare Godot
+        working-directory: realhome
+        run: uv run --locked --group build tools/build.py setup
+      - name: Build and smoke-test executable
+        working-directory: realhome
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+        shell: bash
+        run: uv run --locked --group build tools/build.py build --version "$RELEASE_VERSION" --simuhome-dir ../SimuHome
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RealHome-${{ runner.os }}-${{ runner.arch }}
+          path: |
+            realhome/build/v*/**/*.zip
+            realhome/build/v*/**/build.json
+            realhome/build/v*/**/SHA256SUMS.txt
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: logs-${{ runner.os }}-${{ runner.arch }}
+          path: realhome/build/logs/

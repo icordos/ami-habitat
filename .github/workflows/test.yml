@@ -1,0 +1,32 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: realhome
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: holi-lab/SimuHome
+          ref: 83d28837b69f0cbf1bc02ed5334cb8b561a9d54d
+          path: SimuHome
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: '3.13'
+      - name: Test backend, launcher and packaging tools
+        working-directory: realhome
+        run: uv run --locked --group build pytest -q -rs

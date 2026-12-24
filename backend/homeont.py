@@ -6,7 +6,24 @@ from rdflib import Literal, Namespace, RDF, RDFS, URIRef
 
 from .affordances import MEASUREMENTS, Reading, device_view, domain, property_name, readings, service_name
 from .hasp import HMAS, HTV, SEC, add_forms, artifact_url, property_url
-from .semantics import HCTL, JS, QUDT, SOSA, SSN, TD, TDSOSA, UNIT
+from .semantics import HCTL, JS, QUDT, SOSA, SSN, TD, TDSOSA, UNIT, UNITS
+
+BEIA_UNITS = {
+    "temperature": "°C", "climate_temperature": "°C", "climate_current_temperature": "°C",
+    "max_temperature": "°C", "min_temperature": "°C", "average_temperature": "°C",
+    "alarm_threshold": "°C", "humidity": "%", "dehumidifier_humidity": "%",
+    "fan_percentage": "%", "current_position": "%", "target_position": "%",
+    "battery_state_of_charge": "%", "load_percentage": "%", "co2": "ppm",
+    "pm25": "μg/m³", "pressure": "mbar", "noise": "dB", "illuminance": "lx",
+    "power": "W", "ac_power": "W", "dc_power": "W", "pv_power": "W",
+    "battery_power": "W", "load_power": "W", "grid_power": "W",
+    "energy": "kWh", "ac_energy_kwh": "kWh", "imported_kwh": "kWh", "exported_kwh": "kWh",
+    "pv_energy": "kWh", "load_energy": "kWh", "grid_energy_in": "kWh",
+    "dc_voltage": "V", "pv_voltage": "V", "battery_voltage": "V",
+    "grid_voltage": "V", "ac_output_voltage": "V",
+    "ac_current": "A", "dc_current": "A", "pv_current": "A", "battery_current": "A",
+    "ac_frequency": "Hz", "grid_frequency": "Hz", "ac_output_frequency": "Hz",
+}
 
 HOME = Namespace("http://example.org/homeont/")
 SAREF = Namespace("https://saref.etsi.org/core/")
@@ -19,11 +36,16 @@ ROOMS = {name.lower(): name for name in (
     "MasterBedroom Office StoreRoom StudyRoom UtilityRoom").split()}
 ROOMS.update(lab308="StudyRoom", study="StudyRoom", hallway="Corridor")
 CLASSES = {"timed_cover": "WindowCoveringController", "person_counter": "OccupancySensor",
-           "illuminance_sensor": "LightSensor", "pm10_sensor": "AirQualitySensor"}
+           "illuminance_sensor": "LightSensor", "pm10_sensor": "AirQualitySensor",
+           "weather_station": "WeatherStation", "multisensor": "Multisensor",
+           "smart_plug": "SmartPlug", "ir_blaster": "InfraredBlaster",
+           "radio_bridge": "RadioBridge", "hub": "HomeAutomationHub",
+           "thermal_camera": "ThermalCamera", "flood_sensor": "FloodSensor",
+           "hybrid_inverter": "HybridInverter", "solar_inverter": "SolarInverter"}
 COMMANDS = {"turn_on": "OnCommand", "turn_off": "OffCommand", "toggle": "ToggleCommand",
             "open_cover": "OpenCommand", "close_cover": "CloseCommand", "stop_cover": "StopCommand",
             "set_cover_position": "SetAbsoluteLevelCommand", "set_temperature": "SetAbsoluteLevelCommand",
-            "set_percentage": "SetAbsoluteLevelCommand"}
+            "set_percentage": "SetAbsoluteLevelCommand", "set_humidity": "SetAbsoluteLevelCommand"}
 DIRECTIONS = {"turn_on": "increase", "open_cover": "increase", "turn_off": "decrease",
               "close_cover": "decrease", "set_cover_position": "", "set_hvac_mode": "",
               "set_percentage": "", "set_temperature": ""}
@@ -101,6 +123,21 @@ def variable(g, ws_url, var, ranges, semantic, readable):
     return node
 
 
+def command_class(service):
+    if service in ("set_hvac_mode", "climate_set_hvac_mode", "fan_set_preset_mode", "climate_set_fan_mode") or service.endswith("_select_option"):
+        return HOME.SetModeCommand
+    if service in COMMANDS:
+        return SAREF[COMMANDS[service]]
+    for prefix in ("fan_", "dehumidifier_", "climate_", "cover_", "switch_", "light_"):
+        if service.startswith(prefix):
+            tail = service[len(prefix):]
+            if tail in COMMANDS:
+                return SAREF[COMMANDS[tail]]
+    if service.endswith("_set_value"):
+        return SAREF.SetAbsoluteLevelCommand
+    return SAREF.Command
+
+
 def device_classes(d, override):
     configured = override.get("device_class")
     if configured:
@@ -110,10 +147,11 @@ def device_classes(d, override):
         return [HOME.OccupancySensor]
     # A generic cover can also be a curtain or window. Advertise the specific
     # type only for named blinds, retaining the parent for clients without RDFS.
-    if kind in ("timed_cover", "window_covering_controller") and re.search(
-        r"(?:^|[_.-])blinds?(?:$|[_.-])", d.get("device_id", ""), re.IGNORECASE
-    ):
-        return [HOME.Blinds, HOME.WindowCoveringController]
+    if kind in ("timed_cover", "window_covering_controller"):
+        if re.search(r"(?:^|[_.-])blinds?(?:$|[_.-])", d.get("device_id", ""), re.IGNORECASE):
+            return [HOME.Blinds, HOME.WindowCoveringController]
+        if re.search(r"(?:^|[_.-])(geam|window)(?:$|[_.-])", d.get("device_id", ""), re.IGNORECASE):
+            return [HOME.Window, HOME.WindowCoveringController]
     if not kind or kind in ("clock_sensor", "electrical_sensor"):
         return []
     return [HOME[CLASSES.get(kind, "".join(s.capitalize() for s in kind.split("_")))]]
@@ -121,21 +159,29 @@ def device_classes(d, override):
 
 def field_class(kind, field):
     if kind == "air_conditioner":
-        classes = {"state": HOME.AirConditionerHvacMode, "power": HOME.AirConditionerOnOff,
-                   "temperature": HOME.TemperatureSetpoint, "target_temp_low": HOME.AirConditionerHeatingSetpoint,
-                   "target_temp_high": HOME.AirConditionerCoolingSetpoint, "current_temperature": HOME.AirTemperature}
+        classes = {"state": HOME.AirConditionerHvacMode, "climate": HOME.AirConditionerHvacMode,
+                   "power": HOME.AirConditionerOnOff, "temperature": HOME.TemperatureSetpoint,
+                   "climate_temperature": HOME.TemperatureSetpoint,
+                   "target_temp_low": HOME.AirConditionerHeatingSetpoint,
+                   "target_temp_high": HOME.AirConditionerCoolingSetpoint,
+                   "current_temperature": HOME.AirTemperature,
+                   "climate_current_temperature": HOME.AirTemperature}
         if field in classes:
             return classes[field]
     if field == "percentage" and kind:
         return HOME["".join(s.capitalize() for s in kind.split("_")) + "FanSpeed"]
-    if field == "state" and kind in ("timed_cover", "window_covering_controller"):
+    if field in ("state", "cover") and kind in ("timed_cover", "window_covering_controller"):
         return None
     if field == "state" and (kind in NATIVE_EFFECTS or kind in ("tv", "color_light")):
         return HOME["DimmableLightOnOff" if kind == "color_light" else
                     "".join(s.capitalize() for s in kind.split("_")) + "OnOff"]
     return {"brightness": HOME.DimmableLightBrightness, "hs_color": HOME.LightColor,
             "current_position": HOME.WindowCoveringControllerPosition,
-            "target_position": HOME.WindowCoveringControllerTargetPosition}.get(field)
+            "target_position": HOME.WindowCoveringControllerTargetPosition,
+            "pm25": HOME.Pm25MassConcentration,
+            "dehumidifier": HOME.DehumidifierOnOff,
+            "dehumidifier_humidity": HOME.HumiditySetpoint,
+            "fan_preset_mode": HOME.AirPurifierMode}.get(field)
 
 
 def effect_variables(d, service, variables, override):
@@ -154,6 +200,12 @@ def effect_variables(d, service, variables, override):
             direction = rule.get(service, "" if str(rule.get("direction")) == "none" else DIRECTIONS.get(service))
             if direction is not None:
                 yield Reading("", "", name, *info[1:], env), direction
+        return
+    if d.get("source") == "beia_lab":
+        for measurement, direction in d.get("room_effects", {}).get(service, []):
+            info = MEASUREMENTS.get(measurement)
+            if info is not None:
+                yield Reading("", "", info[0], *info[1:], "room"), direction
         return
     if service not in DIRECTIONS:
         return
@@ -213,11 +265,12 @@ def describe_workspace(g, base, rid, ws, items, artifact_id, full, ranges, varia
     if not artifact_id:
         for v in variables.values():
             variable(g, ws_url, v, ranges, semantic, True)
+    devices_cfg = semantic.get("devices", {})
     for aid, item in items.items():
         if artifact_id is not None and aid != artifact_id:
             continue
         d = item.get("device", {})
-        override = semantic.get("devices", {}).get(aid, {})
+        override = devices_cfg.get(aid) or devices_cfg.get(item["title"], {})
         key = domain(item)
         url = artifact_url(base, rid, aid)
         art = URIRef(url + "#artifact")
@@ -249,8 +302,9 @@ def describe_workspace(g, base, rid, ws, items, artifact_id, full, ranges, varia
         g.add((URIRef(url), HMAS.isProfileOf, art))
         g.add((art, TD.hasSecurityConfiguration, URIRef(url + "#nosec")))
         g.add((URIRef(url + "#nosec"), RDF.type, SEC.NoSecurityScheme))
-        for field, pred in (("VendorName", SCHEMA.manufacturer), ("ProductName", SCHEMA.model)):
-            text = item["properties"].get("0.BasicInformation." + field)
+        for field, pred, fallback in (("VendorName", SCHEMA.manufacturer, "manufacturer"),
+                                      ("ProductName", SCHEMA.model, "model")):
+            text = item["properties"].get("0.BasicInformation." + field) or d.get(fallback)
             if text:
                 g.add((art, pred, Literal(text)))
         fields = {field: property_name(key, field, variant) for field in values}
@@ -291,6 +345,10 @@ def describe_workspace(g, base, rid, ws, items, artifact_id, full, ranges, varia
                 g.add((schema, QUDT.unit, UNIT.DEG_C))
             if field == "percentage":
                 g.add((schema, QUDT.unit, UNIT.PERCENT))
+            if d.get("source") == "beia_lab" and field in BEIA_UNITS:
+                unit_term = UNITS.get(BEIA_UNITS[field])
+                if unit_term is not None:
+                    g.add((schema, QUDT.unit, unit_term))
             if field in ("current_position", "target_position", "brightness"):
                 g.add((schema, JS.minimum, Literal(0)))
                 g.add((schema, JS.maximum, Literal(255 if field == "brightness" else 100)))
@@ -307,17 +365,20 @@ def describe_workspace(g, base, rid, ws, items, artifact_id, full, ranges, varia
                 continue
             commands = override.get("commands", {})
             command = commands.get(name, commands.get(service))
-            default = HOME.SetModeCommand if service == "set_hvac_mode" else SAREF[COMMANDS[service]]
+            default = command_class(service)
             g.add((action, RDF.type, term(command) if command else default))
             g.add((art, RDF.type, SAREF.Actuator))
             g.add((art, RDF.type, SOSA.Actuator))
-            changed = set(services[service])
-            if service in ("turn_on", "turn_off", "toggle", "set_hvac_mode"):
-                changed.add("state")
-            if key == "climate" and service in ("turn_on", "turn_off", "toggle"):
-                changed.add("power")
-            if key == "cover":
-                changed.update(("state", "current_position", "target_position"))
+            if d.get("source") == "beia_lab":
+                changed = set(d.get("acts_upon", {}).get(service, []))
+            else:
+                changed = set(services[service])
+                if service in ("turn_on", "turn_off", "toggle", "set_hvac_mode"):
+                    changed.add("state")
+                if key == "climate" and service in ("turn_on", "turn_off", "toggle"):
+                    changed.add("power")
+                if key == "cover":
+                    changed.update(("state", "current_position", "target_position"))
             for field in changed:
                 if field in props:
                     g.add((action, SAREF.actsUpon, props[field]))

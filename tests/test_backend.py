@@ -91,8 +91,10 @@ def test_builtin_default_without_scenario_files(tmp_path):
     runtime = Runtime(scenario_dir=tmp_path / "missing")
     with TestClient(create_app(runtime)) as c:
         catalog = c.get("/api/scenarios").json()
-        assert catalog == [{"id": "lab308", "name": "Lab 308 (built-in)",
-                            "source": "builtin", "is_default": True}]
+        assert catalog == [
+            {"id": "lab308", "name": "Lab 308 (built-in)", "source": "builtin", "is_default": True},
+            {"id": "beia", "name": "BEIA Living Lab (built-in)", "source": "builtin", "is_default": False},
+        ]
         state = c.get("/api/state").json()
         assert state["scenario_id"] == "lab308"
         assert set(state["rooms"]) == {"lab308"}
@@ -110,9 +112,10 @@ def test_builtin_and_files_coexist_and_reload_cleanly(client):
     # A file with the same stem keeps its own ID and cannot replace the built-in.
     (directory / "lab308.json").write_text(json.dumps(episode))
     catalog = c.get("/api/scenarios").json()
-    assert [entry["id"] for entry in catalog] == ["lab308", "lab308.json", "lamp.json"]
+    assert [entry["id"] for entry in catalog] == ["lab308", "beia", "lab308.json", "lamp.json"]
     assert catalog[0]["is_default"] is True
-    assert all(entry["source"] == "file" for entry in catalog[1:])
+    assert all(entry["source"] == "builtin" for entry in catalog[:2])
+    assert all(entry["source"] == "file" for entry in catalog[2:])
     first = c.get("/api/state").json()
     c.post("/api/character/presence", json={"actor_id": "alice", "room_id": "lab308", "revision": first["revision"]})
     loaded = c.post("/api/scenarios/load", json={"scenario_id": "lab308.json"}).json()

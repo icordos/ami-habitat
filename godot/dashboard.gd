@@ -261,8 +261,11 @@ static func device_row(title: String, type: String, room: String) -> Button:
 	match type:
 		"clock_sensor": key = "clock"
 		"color_light","dimmable_light","on_off_light": key = "light"
-		"illuminance_sensor": key = "sun"
+		"illuminance_sensor","solar_inverter","hybrid_inverter": key = "sun"
 		"timed_cover","window_covering_controller": key = "blinds"
+		"weather_station","thermal_camera": key = "temperature_sensor"
+		"flood_sensor": key = "humidity_sensor"
+		"multisensor": key = "person_counter"
 	var color := GOLD if key in ["light","sun"] else (Color("ff987d") if key=="temperature_sensor" else MINT)
 	var line := row(button,11)
 	line.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT,Control.PRESET_MODE_MINSIZE,6)
@@ -296,6 +299,27 @@ static func reading(device: Dictionary) -> String:
 		return "%.0f%%" % (100 - float(attrs["1.WindowCovering.CurrentPositionLiftPercent100ths"])/100)
 	if attrs.has("1.OnOff.OnOff"):
 		return "On" if attrs["1.OnOff.OnOff"] else "Off"
+	if device.get("source") == "beia_lab":
+		if attrs.has("climate"):
+			return "Off" if attrs.climate == "off" else "%s %.0f°C" % [str(attrs.climate).capitalize(), float(attrs.get("climate_temperature", 22))]
+		if attrs.has("pm25"):
+			return "%.0f µg/m³" % float(attrs.pm25)
+		if attrs.has("switch"):
+			return "On" if attrs.switch == "on" else "Off"
+		if attrs.has("ac_power"):
+			return "%.0f W" % float(attrs.ac_power)
+		if attrs.has("pv_power"):
+			return "%.0f W" % float(attrs.pv_power)
+		if attrs.has("max_temperature"):
+			return "%.1f °C" % float(attrs.max_temperature)
+		if attrs.has("temperature"):
+			return "%.1f °C" % float(attrs.temperature)
+		if attrs.has("last_command_sent"):
+			return str(attrs.last_command_sent)
+		if attrs.has("last_code_received"):
+			return str(attrs.last_code_received)
+		if attrs.has("connectivity"):
+			return "Online" if attrs.connectivity == "on" else "Offline"
 	var state = attrs.get("state","")
 	if device.device_type == "clock_sensor":
 		return str(state).substr(11,8)

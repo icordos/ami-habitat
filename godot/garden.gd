@@ -120,3 +120,113 @@ func build(p: Node3D, center: Vector3, width: float, depth: float) -> void:
 		else:
 			_leaf(at,Vector3(0.14,0.11,0.25),Color("99bc63") if i%2 else Color("689848"))
 	_finish(p)
+
+
+func _solar_rack(p: Node3D, at: Vector3, panels: int = 3, angle: float = 0.0) -> void:
+	var g := Props.group(p, at, angle)
+	var span := panels * 1.12
+	Props.solid(g, Vector3(0, 0.55, 0), Vector3(span, 1.1, 1.2))
+	for x in [-span * 0.38, 0.0, span * 0.38]:
+		Props.box(g, Vector3(x, 0.42, -0.35), Vector3(0.08, 0.84, 0.08), Color("7d8790"))
+		Props.box(g, Vector3(x, 0.22, 0.35), Vector3(0.08, 0.44, 0.08), Color("7d8790"))
+	Props.box(g, Vector3(0, 0.52, 0), Vector3(span, 0.06, 0.08), Color("8b959e"))
+	var array := Props.group(g, Vector3(0, 0.62, 0))
+	array.rotation.x = 0.48
+	Props.box(array, Vector3.ZERO, Vector3(span + 0.08, 0.05, 1.18), Color("b7c0c7"))
+	for i in range(panels):
+		var px := -span / 2.0 + 0.56 + i * 1.12
+		var cell := Props.box(array, Vector3(px, 0.032, 0), Vector3(1.02, 0.02, 1.08), Color("163459"))
+		cell.material_override.roughness = 0.25
+		cell.material_override.metallic = 0.45
+		for gx in [-0.34, 0.0, 0.34]:
+			Props.box(array, Vector3(px + gx, 0.044, 0), Vector3(0.015, 0.005, 1.06), Color("8ba7c7"))
+		for gz in [-0.35, 0.0, 0.35]:
+			Props.box(array, Vector3(px, 0.044, gz), Vector3(1.0, 0.005, 0.015), Color("8ba7c7"))
+
+
+func _bollard(p: Node3D, at: Vector3) -> void:
+	Props.solid(p, at + Vector3.UP * 0.4, Vector3(0.18, 0.8, 0.18))
+	Props.cylinder(p, at + Vector3.UP * 0.38, 0.075, 0.76, Color("d49f2a"))
+	Props.cylinder(p, at + Vector3.UP * 0.58, 0.078, 0.11, Color("262d33"))
+	Props.cylinder(p, at + Vector3.UP * 0.77, 0.076, 0.04, Color("3c454d"))
+
+
+func _floodlight_pole(p: Node3D, at: Vector3, facing: float) -> void:
+	var g := Props.group(p, at, facing)
+	Props.solid(g, Vector3(0, 1.4, 0), Vector3(0.22, 2.8, 0.22))
+	Props.box(g, Vector3(0, 0.12, 0), Vector3(0.32, 0.24, 0.32), Color("58626b"))
+	Props.cylinder(g, Vector3(0, 1.55, 0), 0.055, 2.9, Color("7b858e"), 0.042)
+	Props.box(g, Vector3(0, 2.96, 0.16), Vector3(0.08, 0.07, 0.42), Color("67727c"))
+	Props.box(g, Vector3(0, 2.92, 0.38), Vector3(0.34, 0.1, 0.22), Color("364049"))
+	var lamp := Props.box(g, Vector3(0, 2.86, 0.38), Vector3(0.28, 0.03, 0.16), Color("e6f4ff"))
+	lamp.material_override.emission_enabled = true
+	lamp.material_override.emission = Color("c5e6ff")
+	lamp.material_override.emission_energy_multiplier = 1.4
+	var glow := OmniLight3D.new()
+	glow.position = Vector3(0, 2.45, 0.55)
+	glow.light_color = Color("d8eeff")
+	glow.omni_range = 4.6
+	glow.light_energy = 0.45
+	g.add_child(glow)
+
+
+func build_industrial(p: Node3D, center: Vector3, width: float, depth: float) -> void:
+	# Concrete/asphalt industrial compound pad instead of a residential lawn.
+	var pad := center + Vector3.DOWN * 0.56
+	var size := Vector3(width + 11, 0.45, depth + 10)
+	Props.box(p, pad, size, Color("5a636b"))
+	Props.box(p, pad - Vector3.UP * 0.35, size - Vector3(0.22, 0, 0.22), Color("444c54"))
+	Props.box(p, pad - Vector3.UP * 0.61, size - Vector3(0.56, 0.12, 0.56), Color("2f363d"))
+	Props.solid(p, pad, size)
+	for side in [-1, 1]:
+		Props.solid(p, center + Vector3(side * (width / 2 + 5.5), 1, 0), Vector3(0.2, 3, depth + 10))
+		Props.solid(p, center + Vector3(0, 1, side * (depth / 2 + 5.0)), Vector3(width + 11, 3, 0.2))
+	var front := center.z + depth / 2
+	var back := center.z - depth / 2
+
+	# Concrete apron and entry walkway with yellow safety curb stripes.
+	Props.box(p, Vector3(center.x, -0.32, center.z), Vector3(width + 1.8, 0.04, depth + 1.8), Color("707980"))
+	Props.box(p, Vector3(0, -0.30, front + 2.4), Vector3(2.2, 0.06, 4.4), Color("7b848c"))
+	for side in [-1, 1]:
+		Props.box(p, Vector3(side * 1.04, -0.265, front + 2.4), Vector3(0.11, 0.015, 4.35), Color("d9a630"))
+		_bollard(p, Vector3(side * 1.32, -0.33, front + 0.95))
+		_bollard(p, Vector3(side * 1.32, -0.33, front + 3.85))
+		_floodlight_pole(p, Vector3(center.x + side * (width / 2 + 3.4), -0.33, front + 1.5), -side * PI / 2)
+		_floodlight_pole(p, Vector3(center.x + side * (width / 2 + 3.4), -0.33, back - 0.6), -side * PI / 2)
+
+	# Ground-mounted solar PV rows along the rear yard (SolarEdge + Effekta arrays).
+	var rear_z := back - 2.35
+	var array_count := maxi(2, floori(width / 4.2))
+	var spacing := width / float(array_count)
+	for i in range(array_count):
+		var ax := center.x - width / 2.0 + spacing * (i + 0.5)
+		_solar_rack(p, Vector3(ax, -0.33, rear_z), 3, 0.0)
+
+	# Side yard HVAC condenser & cable ducting along the left exterior.
+	var condenser := Props.group(p, Vector3(center.x - width / 2 - 1.55, -0.33, center.z - 1.2), PI / 2)
+	Props.solid(condenser, Vector3(0, 0.5, 0), Vector3(1.1, 1.0, 0.65))
+	Props.box(condenser, Vector3(0, 0.5, 0), Vector3(1.05, 0.95, 0.58), Color("adb6bd"))
+	var fan_ring := Props.cylinder(condenser, Vector3(-0.14, 0.52, 0.30), 0.32, 0.04, Color("313a42"))
+	fan_ring.rotation.x = PI / 2
+	for j in range(5):
+		Props.box(condenser, Vector3(-0.14, 0.30 + j * 0.11, 0.33), Vector3(0.54, 0.018, 0.018), Color("707a82"))
+	Props.box(condenser, Vector3(0.32, 0.52, 0.30), Vector3(0.24, 0.52, 0.03), Color("67727a"))
+
+	# Galvanized steel perimeter security fence along the back and sides.
+	var fence_left := center.x - width / 2 - 4.4
+	var fence_right := center.x + width / 2 + 4.4
+	var fence_back := back - 4.1
+	var back_posts := ceili((fence_right - fence_left) / 1.8) + 1
+	for i in range(back_posts):
+		var fx := minf(fence_left + i * 1.8, fence_right)
+		Props.box(p, Vector3(fx, 0.32, fence_back), Vector3(0.09, 1.32, 0.09), Color("76818a"))
+	for y in [0.05, 0.55, 0.94]:
+		Props.box(p, Vector3(center.x, y, fence_back), Vector3(fence_right - fence_left, 0.055, 0.045), Color("88939c"))
+	for side in [-1, 1]:
+		var sx := fence_left if side < 0 else fence_right
+		var side_posts := ceili((front + 3.2 - fence_back) / 2.0) + 1
+		for i in range(side_posts):
+			var fz := minf(fence_back + i * 2.0, front + 3.2)
+			Props.box(p, Vector3(sx, 0.32, fz), Vector3(0.09, 1.32, 0.09), Color("76818a"))
+		for y in [0.05, 0.55, 0.94]:
+			Props.box(p, Vector3(sx, y, (fence_back + front + 3.2) / 2.0), Vector3(0.045, 0.055, front + 3.2 - fence_back), Color("88939c"))

@@ -22,8 +22,10 @@ HCTL = Namespace("https://www.w3.org/2019/wot/hypermedia#")
 JS = Namespace("https://www.w3.org/2019/wot/json-schema#")
 RH = Namespace("https://example.org/realhome/semantics#")
 
-UNITS = {"°C": UNIT.DEG_C, "%": UNIT.PERCENT, "lx": UNIT.LUX,
-         "lux": UNIT.LUX, "μg/m³": UNIT["MicroGM-PER-M3"],
+UNITS = {"°C": UNIT.DEG_C, "degC": UNIT.DEG_C, "%": UNIT.PERCENT, "lx": UNIT.LUX,
+         "lux": UNIT.LUX, "μg/m³": UNIT["MicroGM-PER-M3"], "µg/m³": UNIT["MicroGM-PER-M3"],
+         "ppm": UNIT.PPM, "mbar": UNIT.MilliBAR, "dB": UNIT.DeciB,
+         "W": UNIT.W, "kWh": UNIT["KiloW-HR"], "V": UNIT.V, "A": UNIT.A, "Hz": UNIT.HZ,
          "persons": UNIT.NUM, "count": UNIT.NUM, "1": UNIT.UNITLESS}
 METRICS = {"illuminance": "luminosity", "temperature": "thermal_comfort",
            "humidity": "humidity", "pm10": "air_quality_pm10"}

@@ -7,7 +7,7 @@ const WOOD := Color("98704d")
 const DARK := Color("354846")
 const METAL := Color("9caaa9")
 const GREEN := Color("588564")
-const SENSOR_TYPES := ["temperature_sensor", "humidity_sensor", "illuminance_sensor", "pm10_sensor", "person_counter", "clock_sensor"]
+const SENSOR_TYPES := ["temperature_sensor", "humidity_sensor", "illuminance_sensor", "pm10_sensor", "person_counter", "clock_sensor", "weather_station", "multisensor", "thermal_camera", "flood_sensor"]
 
 static func solid(p: Node3D, at: Vector3, size: Vector3) -> StaticBody3D:
 	var body := StaticBody3D.new()
@@ -196,6 +196,48 @@ static func cabinet(p: Node3D, at: Vector3, accent: Color, width: float = 1) -> 
 	box(p, at + Vector3(0, 0.46, 0.338), Vector3(width - 0.07, 0.76, 0.025), accent.lightened(0.08))
 	box(p, at + Vector3(0, 0.73, 0.363), Vector3(0.26, 0.035, 0.035), Color("c7ae76"))
 
+static func industrial_wall_conduit(wall: Node3D, length: float) -> void:
+	# Galvanized cable tray, conduit runs, and technical placards instead of home paintings.
+	for y in [1.92, 2.08]:
+		box(wall, Vector3(0, y, 0.11), Vector3(length - 0.6, 0.045, 0.06), Color("79848d"))
+	for side in [-1, 1]:
+		var x: float = side * (length / 4.0 + 0.42)
+		box(wall, Vector3(x, 1.56, 0.12), Vector3(0.86, 0.62, 0.08), Color("465059"))
+		box(wall, Vector3(x, 1.56, 0.165), Vector3(0.76, 0.50, 0.02), Color("d5dde2"))
+		box(wall, Vector3(x, 1.72, 0.18), Vector3(0.68, 0.09, 0.015), Color("d49f2a") if side < 0 else Color("3c7685"))
+		for row in range(3):
+			box(wall, Vector3(x - 0.08, 1.56 - row * 0.1, 0.18), Vector3(0.46, 0.032, 0.01), Color("5b6670"))
+
+
+static func _steel_rack(p: Node3D, at: Vector3, width: float, height: float, depth: float, accent: Color) -> Node3D:
+	var g := group(p, at)
+	Surfaces.contact(g, Vector3.UP * 0.046, Vector2(width * 1.45, depth * 1.65))
+	solid(g, Vector3(0, height / 2.0, 0), Vector3(width + 0.06, height, depth + 0.06))
+	box(g, Vector3(0, height / 2.0, 0), Vector3(width, height, depth), Color("363f47"))
+	box(g, Vector3(0, height / 2.0, depth / 2.0 + 0.01), Vector3(width - 0.1, height - 0.12, 0.025), Color("252c33"))
+	var units := int(height / 0.26)
+	for i in range(1, units):
+		var y := 0.16 + i * 0.22
+		if y > height - 0.15:
+			break
+		box(g, Vector3(0, y, depth / 2.0 + 0.028), Vector3(width - 0.16, 0.14, 0.02), Color("4b5660"))
+		var led := box(g, Vector3(width * 0.34, y, depth / 2.0 + 0.042), Vector3(0.055, 0.025, 0.01), accent if i % 2 == 0 else Color("68c78a"))
+		led.material_override.emission_enabled = true
+		led.material_override.emission = led.material_override.albedo_color
+	return g
+
+
+static func _steel_workbench(p: Node3D, at: Vector3, size: Vector2, height: float = 0.9) -> Node3D:
+	var g := group(p, at)
+	Surfaces.contact(g, Vector3.UP * 0.046, Vector2(size.x * 1.35, size.y * 1.75))
+	solid(g, Vector3(0, height / 2.0, 0), Vector3(size.x, height + 0.1, size.y))
+	legs(g, size.x - 0.18, size.y - 0.18, height - 0.06, Color("4b555e"))
+	box(g, Vector3(0, 0.24, 0), Vector3(size.x - 0.14, 0.045, size.y - 0.16), Color("68737c"))
+	box(g, Vector3(0, height, 0), Vector3(size.x, 0.08, size.y), Color("58626b"))
+	box(g, Vector3(0, height + 0.045, 0), Vector3(size.x - 0.06, 0.015, size.y - 0.06), Color("3c4952"))
+	return g
+
+
 static func furnish(p: Node3D, kind: String, accent: Color) -> void:
 	match kind:
 		"living":
@@ -287,6 +329,66 @@ static func furnish(p: Node3D, kind: String, accent: Color) -> void:
 				cylinder(p, Vector3(x, 0.35, 0.65), 0.37, 0.65, Color("bca37b"), 0.45)
 				for y in [0.17, 0.34, 0.51]:
 					cylinder(p, Vector3(x, y, 0.65), 0.4, 0.025, Color("a48a64"), 0.4)
+		"lab_garage":
+			# Industrial IoT test bench, equipment rack, and floor safety marking.
+			var bench := _steel_workbench(p, Vector3(-0.65, 0, -0.45), Vector2(2.4, 0.95))
+			# Dual test monitors + oscilloscope on the ESD bench.
+			for mx in [-0.55, 0.35]:
+				box(bench, Vector3(mx, 1.24, -0.18), Vector3(0.72, 0.44, 0.06), Color("242b33"))
+				var scr := box(bench, Vector3(mx, 1.24, -0.145), Vector3(0.64, 0.36, 0.015), Color("1f4252"))
+				scr.material_override.emission_enabled = true
+				scr.material_override.emission = Color("2e687a")
+				box(bench, Vector3(mx, 0.98, -0.18), Vector3(0.1, 0.16, 0.08), Color("4f5962"))
+			box(bench, Vector3(0.92, 1.08, 0.05), Vector3(0.38, 0.24, 0.32), Color("adb6bc"))
+			box(bench, Vector3(0.92, 1.11, 0.215), Vector3(0.24, 0.14, 0.015), Color("1e4d45"))
+			_steel_rack(p, Vector3(1.55, 0, -0.45), 0.85, 1.72, 0.78, accent)
+			# Floor safety zone markings around the test bay.
+			for z in [-1.25, 0.42]:
+				box(p, Vector3(0.25, 0.036, z), Vector3(4.3, 0.008, 0.07), accent)
+			return
+		"lab_wet":
+			# Peroni 22 wet-lab / utility sink bay (monitoring zone for the 5 flood sensors).
+			var counter := _steel_workbench(p, Vector3(0, 0, -0.65), Vector2(3.1, 0.88))
+			box(counter, Vector3(-0.75, 0.95, 0), Vector3(0.84, 0.04, 0.56), Color("aeb8be"))
+			box(counter, Vector3(-0.75, 0.96, 0), Vector3(0.66, 0.05, 0.4), Color("46535c"))
+			cylinder(counter, Vector3(-0.75, 1.15, -0.28), 0.025, 0.34, METAL)
+			box(counter, Vector3(-0.75, 1.32, -0.16), Vector3(0.05, 0.045, 0.24), METAL)
+			# Exposed copper/steel water supply pipes and manifold.
+			for px in [-0.2, 0.55, 1.15]:
+				cylinder(counter, Vector3(px, 0.45, -0.32), 0.032, 0.86, Color("b8734d") if px < 0.6 else Color("77838c"))
+			# Floor drain grating in center of wet-lab zone.
+			box(p, Vector3(0, 0.038, 0.48), Vector3(0.68, 0.01, 0.68), Color("4c565e"))
+			for i in range(-2, 3):
+				box(p, Vector3(0, 0.045, 0.48 + i * 0.11), Vector3(0.58, 0.008, 0.035), Color("88949c"))
+			return
+		"telemetry_bay":
+			# Telemetrie metering & network telemetry racks.
+			_steel_rack(p, Vector3(-0.85, 0, -0.45), 0.9, 1.78, 0.82, accent)
+			_steel_rack(p, Vector3(0.25, 0, -0.45), 0.9, 1.78, 0.82, Color("68c78a"))
+			var desk := _steel_workbench(p, Vector3(1.5, 0, -0.45), Vector2(1.25, 0.8), 0.86)
+			box(desk, Vector3(0, 1.18, -0.1), Vector3(0.66, 0.4, 0.06), Color("242b33"))
+			var m := box(desk, Vector3(0, 1.18, -0.065), Vector3(0.58, 0.32, 0.015), Color("204754"))
+			m.material_override.emission_enabled = true
+			m.material_override.emission = Color("317082")
+			return
+		"inverter_room":
+			# Invertoare: 48V LiFePO4 battery bank rack + DC busbar enclosure.
+			var rack := _steel_rack(p, Vector3(-0.75, 0, -0.45), 1.25, 1.65, 0.84, accent)
+			# DC busbar & safety disconnect switch beside the battery rack.
+			box(rack, Vector3(0.95, 0.9, 0), Vector3(0.42, 0.62, 0.3), Color("c8cfd4"))
+			box(rack, Vector3(0.95, 0.96, 0.16), Vector3(0.16, 0.16, 0.04), Color("c43d33"))
+			box(p, Vector3(-0.75, 0.036, 0.48), Vector3(2.5, 0.008, 0.07), Color("d49f2a"))
+			return
+		"solar_bay":
+			# SolarEdge PV combiner & AC/DC grid switchgear cabinet.
+			_steel_rack(p, Vector3(-0.75, 0, -0.45), 1.1, 1.68, 0.78, accent)
+			var panel := group(p, Vector3(0.85, 0, -0.45))
+			solid(panel, Vector3(0, 0.75, 0), Vector3(1.1, 1.5, 0.65))
+			box(panel, Vector3(0, 0.75, 0), Vector3(1.05, 1.48, 0.58), Color("adb6bd"))
+			box(panel, Vector3(0, 1.24, 0.305), Vector3(0.84, 0.12, 0.02), accent)
+			box(panel, Vector3(0, 0.88, 0.305), Vector3(0.46, 0.28, 0.025), Color("232c33"))
+			box(p, Vector3(0.05, 0.036, 0.48), Vector3(2.9, 0.008, 0.07), Color("d49f2a"))
+			return
 	plant(p, Vector3(-2.63, 0, -1.47), 1.19)
 
 static func device(p: Node3D, id: String, type: String, at: Vector3, angle: float = 0) -> Dictionary:
@@ -296,9 +398,15 @@ static func device(p: Node3D, id: String, type: String, at: Vector3, angle: floa
 		Surfaces.contact(g,Vector3.UP*0.009,Vector2(1.24,1.1))
 	var dimensions := Vector3(0.78, 1.05, 0.7)
 	match type:
-		"temperature_sensor", "humidity_sensor", "illuminance_sensor", "pm10_sensor", "person_counter", "clock_sensor":
+		"temperature_sensor", "humidity_sensor", "illuminance_sensor", "pm10_sensor", "person_counter", "clock_sensor", "weather_station", "multisensor", "thermal_camera", "flood_sensor":
 			dimensions = Vector3(0.38, 1.12, 0.30)
-			var accent: Color = {"temperature_sensor": Color("c78365"), "humidity_sensor": Color("689cad"), "illuminance_sensor": Color("c6ae57"), "pm10_sensor": Color("8e8ba8"), "person_counter": Color("7bb27a"), "clock_sensor": Color("7596a4")}[type]
+			var accent: Color = {
+				"temperature_sensor": Color("c78365"), "humidity_sensor": Color("689cad"),
+				"illuminance_sensor": Color("c6ae57"), "pm10_sensor": Color("8e8ba8"),
+				"person_counter": Color("7bb27a"), "clock_sensor": Color("7596a4"),
+				"weather_station": Color("689cad"), "multisensor": Color("7bb27a"),
+				"thermal_camera": Color("c76f54"), "flood_sensor": Color("5b8fa8"),
+			}[type]
 			cylinder(g, Vector3(0, 0.035, 0), 0.18, 0.07, METAL)
 			box(g, Vector3(0, 0.40, 0), Vector3(0.07, 0.78, 0.07), METAL)
 			box(g, Vector3(0, 0.92, 0), Vector3(0.38, 0.4, 0.24), CREAM)
@@ -313,7 +421,12 @@ static func device(p: Node3D, id: String, type: String, at: Vector3, angle: floa
 			readout.modulate = Color("c6e4c1")
 			g.add_child(readout)
 			var label := Label3D.new()
-			label.text = {"temperature_sensor": "°C", "humidity_sensor": "% RH", "illuminance_sensor": "LUX", "pm10_sensor": "PM10", "person_counter": "PEOPLE", "clock_sensor": "CLOCK"}[type]
+			label.text = {
+				"temperature_sensor": "°C", "humidity_sensor": "% RH", "illuminance_sensor": "LUX",
+				"pm10_sensor": "PM10", "person_counter": "PEOPLE", "clock_sensor": "CLOCK",
+				"weather_station": "WEATHER", "multisensor": "OPTIX",
+				"thermal_camera": "THERMAL", "flood_sensor": "FLOOD",
+			}[type]
 			label.position = Vector3(0, 0.81, 0.14)
 			label.pixel_size = 0.0025
 			label.font_size = 22
@@ -411,9 +524,39 @@ static func device(p: Node3D, id: String, type: String, at: Vector3, angle: floa
 			cylinder(g, Vector3(0, 0.13, 0), 0.35, 0.24, DARK)
 			cylinder(g, Vector3(0, 0.26, 0), 0.095, 0.04, METAL)
 		"electrical_sensor":
-			dimensions = Vector3(0.35, 0.5, 0.2)
-			box(g, Vector3(0, 0.25, 0), dimensions, CREAM)
-			box(g, Vector3(0, 0.32, 0.12), Vector3(0.22, 0.15, 0.01), DARK)
+			dimensions = Vector3(0.42, 0.62, 0.24)
+			box(g, Vector3(0, 0.31, 0), dimensions, Color("cfd6db"))
+			box(g, Vector3(0, 0.40, 0.125), Vector3(0.28, 0.18, 0.02), Color("1e2c36"))
+			box(g, Vector3(0, 0.16, 0.125), Vector3(0.32, 0.05, 0.02), Color("d49f2a"))
+		"hybrid_inverter":
+			dimensions = Vector3(0.68, 0.96, 0.30)
+			box(g, Vector3(0, 0.48, 0), dimensions, Color("cad3d8"))
+			box(g, Vector3(0, 0.62, 0.155), Vector3(0.38, 0.20, 0.02), Color("1a2d36"))
+			box(g, Vector3(0, 0.84, 0.155), Vector3(0.54, 0.06, 0.02), Color("4a8c76"))
+			for i in range(4):
+				box(g, Vector3(-0.22 + i * 0.145, 0.24, 0.155), Vector3(0.08, 0.24, 0.025), Color("58646d"))
+		"solar_inverter":
+			dimensions = Vector3(0.66, 0.94, 0.28)
+			box(g, Vector3(0, 0.52, 0), Vector3(0.64, 0.72, 0.26), Color("e4e7e8"))
+			box(g, Vector3(0, 0.11, 0), Vector3(0.58, 0.22, 0.24), Color("39434b"))
+			box(g, Vector3(0, 0.76, 0.14), Vector3(0.52, 0.06, 0.02), Color("d4822e"))
+			box(g, Vector3(0, 0.50, 0.14), Vector3(0.34, 0.18, 0.02), Color("232e38"))
+		"smart_plug":
+			dimensions = Vector3(0.36, 0.58, 0.36)
+			cylinder(g, Vector3(0, 0.035, 0), 0.16, 0.07, METAL)
+			box(g, Vector3(0, 0.28, 0), Vector3(0.28, 0.46, 0.24), Color("d8dfe3"))
+			cylinder(g, Vector3(0, 0.32, 0.13), 0.085, 0.03, Color("303a42")).rotation.x = PI / 2
+		"ir_blaster", "radio_bridge":
+			dimensions = Vector3(0.40, 0.62, 0.40)
+			box(g, Vector3(0, 0.18, 0), Vector3(0.34, 0.34, 0.34), Color("283138"))
+			cylinder(g, Vector3(0, 0.38, 0), 0.14, 0.06, Color("46535e"))
+			for ax in [-0.11, 0.11]:
+				cylinder(g, Vector3(ax, 0.50, -0.08), 0.015, 0.30, Color("1d2429"))
+		"hub":
+			dimensions = Vector3(0.46, 0.52, 0.36)
+			box(g, Vector3(0, 0.24, 0), Vector3(0.42, 0.44, 0.30), Color("c7d0d6"))
+			box(g, Vector3(0, 0.34, 0.155), Vector3(0.32, 0.06, 0.02), Color("2f3b45"))
+			box(g, Vector3(0, 0.20, 0.155), Vector3(0.34, 0.12, 0.015), Color("677580"))
 		_:
 			# Air-treatment towers, with a neutral fallback for future device models.
 			cylinder(g, Vector3(0, 0.5, 0), 0.3, 0.95, CREAM, 0.27)

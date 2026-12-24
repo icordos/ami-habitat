@@ -92,7 +92,7 @@ runtime = Runtime(simulator_root=Path(sys.argv[1]))
 assert runtime.using_bundled_simulator
 assert "simuhome.zip" in sys.modules["src.simulator.domain.home"].__file__
 with TestClient(create_app(runtime)) as client:
-    assert len(client.get("/api/scenarios").json()) == 1
+    assert [entry["id"] for entry in client.get("/api/scenarios").json()] == ["lab308", "beia"]
     state = client.get("/api/state").json()
     assert state["scenario_id"] == "lab308"
     assert len(state["rooms"]["lab308"]["devices"]) == 7

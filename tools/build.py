@@ -334,7 +334,8 @@ def build(root, explicit_version=None, simuhome=None, *, windows_cross=False, do
                    "--distpath", "dist", "--workpath", "freeze", "--specpath", ".",
                    "--paths", ".", "--add-data", "payload:payload", "--add-data", "VERSION:.",
                    "--add-data", "backend/resources:backend/resources",
-                   "--collect-submodules", "rdflib", "--exclude-module", "src", "--hidden-import", "backend.virtual_devices"]
+                   "--collect-submodules", "rdflib", "--exclude-module", "src",
+                   "--hidden-import", "backend.virtual_devices", "--hidden-import", "backend.beia_lab"]
         for module in external_imports(simuhome) + ["uvicorn.loops.asyncio", "uvicorn.protocols.http.h11_impl", "uvicorn.lifespan.on"]:
             command += ["--hidden-import", module]
         command.append("desktop_entry.py")

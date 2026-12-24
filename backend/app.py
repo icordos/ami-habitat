@@ -84,6 +84,22 @@ def create_app(runtime=None, *, graph_snapshot_dir=None, hasp_variant=None, hasp
             raise HTTPException(404, "Artifact not found")
         return aid, items[aid]
 
+    def effective_semantic():
+        base_sem = getattr(app.state.runtime, "scenario_semantics", None) or {}
+        if not base_sem:
+            return semantic
+        if not semantic:
+            return base_sem
+        merged = {**base_sem, **semantic}
+        for section in ("areas", "devices", "environments", "ranges"):
+            if section in base_sem or section in semantic:
+                merged[section] = {**base_sem.get(section, {}), **semantic.get(section, {})}
+        return merged
+
+    def effective_ranges():
+        base_ranges = getattr(app.state.runtime, "scenario_ranges", None) or {}
+        return {**base_ranges, **ranges} if base_ranges else ranges
+
     def document(request, room_id=None, artifact_id=None, full=False):
         state = published()
         if room_id:
@@ -91,7 +107,7 @@ def create_app(runtime=None, *, graph_snapshot_dir=None, hasp_variant=None, hasp
         if artifact_id:
             artifact_id, _ = item_for(state, room_id, artifact_id)
         graph = build_graph(str(request.base_url), state, room_id, artifact_id, full=full,
-                            variant=selected(request), semantic=semantic, ranges=ranges)
+                            variant=selected(request), semantic=effective_semantic(), ranges=effective_ranges())
         return Response(graph.serialize(format="turtle"), media_type="text/turtle",
                         headers={"Cache-Control": "no-store", "Vary": "X-HASP-Variant"})
 
@@ -176,8 +192,8 @@ def create_app(runtime=None, *, graph_snapshot_dir=None, hasp_variant=None, hasp
         state = published()
         if room_id is not None:
             require_room(state, room_id)
-        return build_graph(str(request.base_url), state, room_id, full=True, ranges=ranges,
-                           variant=style or selected(request), semantic=semantic)
+        return build_graph(str(request.base_url), state, room_id, full=True, ranges=effective_ranges(),
+                           variant=style or selected(request), semantic=effective_semantic())
 
     @app.get("/_graph")
     def full_graph(request: Request):
@@ -267,8 +283,9 @@ def create_app(runtime=None, *, graph_snapshot_dir=None, hasp_variant=None, hasp
     @app.get("/workspaces/{room_id}/properties/{name}")
     def room_reading(room_id: str, name: str):
         items = artifacts(require_room(published(), room_id))
-        if not semantic.get("areas", {}).get(room_id, {}).get("group_class"):
-            for var in readings(items, semantic):
+        active_semantic = effective_semantic()
+        if not active_semantic.get("areas", {}).get(room_id, {}).get("group_class"):
+            for var in readings(items, active_semantic):
                 if var.name == ALIASES.get(name, name):
                     return device_view(items[var.aid])[0][var.field]
         raise HTTPException(404, f"No device observes '{name}' in {room_id}")

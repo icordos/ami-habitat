@@ -23,5 +23,15 @@
   "color_light": "Color light",
   "timed_cover": "Blinds",
   "person_counter": "People counter",
-  "clock_sensor": "Clock"
+  "clock_sensor": "Clock",
+  "weather_station": "Weather station",
+  "multisensor": "Multisensor",
+  "smart_plug": "Smart plug",
+  "ir_blaster": "IR/RF blaster",
+  "radio_bridge": "RF bridge",
+  "hub": "Automation hub",
+  "thermal_camera": "Thermal camera",
+  "flood_sensor": "Flood sensor",
+  "hybrid_inverter": "Hybrid inverter",
+  "solar_inverter": "Solar inverter"
 }

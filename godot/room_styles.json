@@ -7,5 +7,10 @@
   "utility": {"floor": "tile", "color": "b5b8b0", "wall": "e3e4db", "accent": "9daba0", "furnishing": "utility"},
   "bed": {"floor": "wood", "color": "c6a37c", "wall": "e7ded5", "accent": "ab7c77", "furnishing": "bedroom"},
   "office": {"floor": "wood", "color": "bd986f", "wall": "e2e7df", "accent": "6d889a", "furnishing": "office"},
+  "garaj": {"floor": "tile", "color": "7c858b", "wall": "c6cdd1", "accent": "d49f2a", "furnishing": "lab_garage"},
+  "peroni": {"floor": "tile", "color": "b4bcc0", "wall": "d2dadd", "accent": "4f7c8c", "furnishing": "lab_wet"},
+  "telemetrie": {"floor": "tile", "color": "747e85", "wall": "c2cbd0", "accent": "4a808f", "furnishing": "telemetry_bay"},
+  "invertoare": {"floor": "tile", "color": "727b79", "wall": "c7d0cc", "accent": "4f856b", "furnishing": "inverter_room"},
+  "solaredge": {"floor": "tile", "color": "7d8285", "wall": "cdd2d4", "accent": "c98236", "furnishing": "solar_bay"},
   "default": {"floor": "wood", "color": "c6a57e", "wall": "e8e5da", "accent": "8f9e7e", "furnishing": "living"}
 }

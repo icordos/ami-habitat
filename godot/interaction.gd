@@ -14,14 +14,34 @@ static func choices(device: Dictionary) -> Array[Dictionary]:
 		var action := "turn_off" if on else "turn_on"
 		if actions.has(action):
 			result.append({"action": action, "label": "Turn off" if on else "Turn on"})
-	if actions.has("open_cover") or actions.has("close_cover"):
+	if attrs.has("switch") and (actions.has("switch_turn_on") or actions.has("switch_turn_off")):
+		var sw_on: bool = str(attrs.get("switch", "off")) == "on"
+		var sw_action := "switch_turn_off" if sw_on else "switch_turn_on"
+		if actions.has(sw_action):
+			result.append({"action": sw_action, "label": "Turn off" if sw_on else "Turn on"})
+	if attrs.has("climate") and (actions.has("climate_turn_on") or actions.has("climate_turn_off")):
+		var ac_on: bool = str(attrs.get("climate", "off")) != "off"
+		var ac_action := "climate_turn_off" if ac_on else "climate_turn_on"
+		if actions.has(ac_action):
+			result.append({"action": ac_action, "label": "Turn AC off" if ac_on else "Turn AC on"})
+	if attrs.has("fan") and (actions.has("fan_turn_on") or actions.has("fan_turn_off")):
+		var fan_on: bool = str(attrs.get("fan", "off")) == "on"
+		var fan_action := "fan_turn_off" if fan_on else "fan_turn_on"
+		if actions.has(fan_action):
+			result.append({"action": fan_action, "label": "Purifier off" if fan_on else "Purifier on"})
+	var cover_state: String = str(attrs.get("cover", state))
+	if actions.has("open_cover") or actions.has("close_cover") or actions.has("cover_open_cover") or actions.has("cover_close_cover"):
+		var open_act := "cover_open_cover" if actions.has("cover_open_cover") else "open_cover"
+		var close_act := "cover_close_cover" if actions.has("cover_close_cover") else "close_cover"
+		var stop_act := "cover_stop_cover" if actions.has("cover_stop_cover") else "stop_cover"
+		var noun := "window" if actions.has("cover_open_cover") else "blinds"
 		var position: float = attrs.get("current_position", 0)
-		if state in ["opening", "closing"] and actions.has("stop_cover"):
-			result.append({"action": "stop_cover", "label": "Stop blinds"})
-		if position < 100 and state != "opening" and actions.has("open_cover"):
-			result.append({"action": "open_cover", "label": "Open blinds"})
-		if position > 0 and state != "closing" and actions.has("close_cover"):
-			result.append({"action": "close_cover", "label": "Close blinds"})
+		if cover_state in ["opening", "closing"] and actions.has(stop_act):
+			result.append({"action": stop_act, "label": "Stop " + noun})
+		if position < 100 and cover_state != "opening" and actions.has(open_act):
+			result.append({"action": open_act, "label": "Open " + noun})
+		if position > 0 and cover_state != "closing" and actions.has(close_act):
+			result.append({"action": close_act, "label": "Close " + noun})
 	return result
 
 

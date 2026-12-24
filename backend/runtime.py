@@ -55,6 +55,8 @@ class Runtime:
         self._clock = clock
         self._occupants = {}
         self._virtual_presence = {}
+        self.scenario_semantics = {}
+        self.scenario_ranges = {}
 
     def catalog(self):
         return builtin_catalog() + [{"id": p.relative_to(self.scenario_dir).as_posix(), "name": p.stem,
@@ -76,7 +78,20 @@ class Runtime:
             if len(ids) != len(set(ids)):
                 raise ScenarioError("Device IDs must be unique across rooms")
             # Build and validate before touching the active world.
-            if "virtual_devices" in payload:
+            scenario_semantics = {}
+            scenario_ranges = {}
+            if payload.get("hasp_profile"):
+                from .profiles import Semantics
+                from .semantics import load_ranges
+                profile_semantic = payload["hasp_profile"].get("semantic") or {}
+                scenario_semantics = Semantics.model_validate(profile_semantic).model_dump(
+                    by_alias=True, exclude_none=True, exclude_unset=True)
+                scenario_ranges = load_ranges(scenario_semantics.get("ranges", {}))
+            if payload.get("beia_lab"):
+                from .beia_lab import BeiaHome
+                candidate = BeiaHome(lambda: self._virtual_presence,
+                                     tick_interval=config.tick_interval, base_time=config.base_time)
+            elif "virtual_devices" in payload:
                 from .virtual_devices import VirtualHome
                 candidate = VirtualHome(payload["virtual_devices"], lambda: self._virtual_presence,
                                         sensor_models=payload.get("sensor_models", {}),
@@ -88,7 +103,7 @@ class Runtime:
                                   base_time=config.base_time)
             if config.tick_interval <= 0:
                 raise ScenarioError("tick_interval must be positive")
-            if "virtual_devices" not in payload:
+            if not payload.get("beia_lab") and "virtual_devices" not in payload:
                 result = self.initialize(candidate, config)
                 if not result.success:
                     raise ScenarioError(result.error_detail or result.error_message)
@@ -100,6 +115,8 @@ class Runtime:
             self.home = candidate
             self.scenario_id = scenario_id
             self.query = str(payload.get("query", ""))
+            self.scenario_semantics = scenario_semantics
+            self.scenario_ranges = scenario_ranges
             self.revision += 1
             self._occupants.clear()
             self.home.start_simulation()

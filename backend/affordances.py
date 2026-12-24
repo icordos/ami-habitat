@@ -77,6 +77,8 @@ def native_command(kind, attrs, action, args):
 
 def domain(item):
     d = item.get("device", {})
+    if d.get("source") == "beia_lab":
+        return ""
     if d.get("source") == "presence":
         return "binary_sensor"
     if d.get("source") == "realhome_sensor":
@@ -85,6 +87,8 @@ def domain(item):
 
 
 def service_name(key, service, variant):
+    if not key:
+        return service
     if variant == "release-1.0":
         if service == "get_state":
             return "getThermostatState"
@@ -191,6 +195,7 @@ MEASUREMENTS = {
     "temperature": ("air_temperature", "AirTemperature", "ThermodynamicTemperature", "DEG_C"),
     "humidity": ("relative_humidity", "RelativeHumidity", "RelativeHumidity", "PERCENT"),
     "pm10": ("pm10_mass_concentration", "Pm10MassConcentration", "MassConcentration", "MicroGM-PER-M3"),
+    "pm25": ("pm25_mass_concentration", "Pm25MassConcentration", "MassConcentration", "MicroGM-PER-M3"),
     "persons": ("occupant_count", "OccupantCount", "Count", "NUM"),
     "occupancy": ("occupancy", "Occupancy", "", ""),
     "glare": ("glare", "Glare", "DimensionlessRatio", "PERCENT"),
@@ -201,19 +206,24 @@ MEASUREMENTS = {
 def readings(items, semantic):
     outdoor = {model["external_sensor"] for item in items.values()
                if (model := item.get("device", {}).get("sensor_model"))}
+    devices_cfg = semantic.get("devices", {})
     # Prefer dedicated instruments when a thermostat reports the same variable.
-    for aid, item in sorted(items.items(), key=lambda pair: domain(pair[1]) == "climate"):
+    for aid, item in sorted(items.items(), key=lambda pair: (
+            domain(pair[1]) == "climate" or pair[1].get("device", {}).get("device_type") == "air_conditioner")):
         d = item.get("device", {})
         attrs = item["properties"]
-        metric = d.get("measurement") or attrs.get("device_class")
-        if attrs.get("unit_of_measurement") == "persons":
-            metric = "persons"
-        fields = {"state": metric}
-        if d.get("source") == "presence":
-            fields = {"state": "occupancy", "people_count": "persons"}
-        if domain(item) == "climate" and "1.Thermostat.LocalTemperature" in attrs:
-            fields = {"current_temperature": "temperature"}
-        override = semantic.get("devices", {}).get(aid, {})
+        if d.get("source") == "beia_lab":
+            fields = dict(d.get("observed_measurements", {}))
+        else:
+            metric = d.get("measurement") or attrs.get("device_class")
+            if attrs.get("unit_of_measurement") == "persons":
+                metric = "persons"
+            fields = {"state": metric}
+            if d.get("source") == "presence":
+                fields = {"state": "occupancy", "people_count": "persons"}
+            if domain(item) == "climate" and "1.Thermostat.LocalTemperature" in attrs:
+                fields = {"current_temperature": "temperature"}
+        override = devices_cfg.get(aid) or devices_cfg.get(item["title"], {})
         for field, measurement in fields.items():
             rules = override.get("properties", {})
             rule = rules.get(property_name(domain(item), field, "latest"), rules.get(field))

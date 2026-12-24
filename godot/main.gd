@@ -217,7 +217,14 @@ func _apply_state(state: Dictionary) -> void:
 				continue
 			var visual: Dictionary = device_visuals[did]
 			var attrs: Dictionary = device["attributes"]
-			var on: bool = device.get("source") == "realhome_sensor" or device.get("platform") == "sensor" or attrs.get("state") == "on" or bool(attrs.get("1.OnOff.OnOff", false))
+			var on: bool = (device.get("source") == "realhome_sensor" or device.get("platform") == "sensor"
+				or attrs.get("state") == "on" or bool(attrs.get("1.OnOff.OnOff", false))
+				or attrs.get("switch") == "on" or attrs.get("fan") == "on" or attrs.get("dehumidifier") == "on"
+				or (attrs.has("climate") and attrs.get("climate") != "off")
+				or attrs.get("status") in ["Producing", "Throttled"]
+				or attrs.get("device_mode") == "Solar/Battery"
+				or attrs.get("motion") == "on"
+				or attrs.get("connectivity") == "on")
 			visual["on"] = on
 			device_buttons[did].get_meta("reading").text = Dashboard.reading(device)
 			var indicator: StandardMaterial3D = device_meshes[did].material_override
@@ -226,7 +233,8 @@ func _apply_state(state: Dictionary) -> void:
 			indicator.emission = Color("8bda68")
 			var model: Node3D = visual["root"]
 			if model.has_node("Readout"):
-				model.get_node("Readout").text = _sensor_readout(attrs.get("state", 0))
+				var readout_val: Variant = attrs.get("state", attrs.get("temperature", attrs.get("max_temperature", 0)))
+				model.get_node("Readout").text = _sensor_readout(readout_val)
 			if model.has_node("Bulb"):
 				model.get_node("Bulb").light_energy = (float(attrs.get("1.LevelControl.CurrentLevel", 254)) / 254.0) * 1.15 if on else 0.0
 				if device["device_type"] == "color_light":
@@ -263,6 +271,8 @@ func _sensor_readout(value: Variant) -> String:
 
 
 func _device_title(device: Dictionary) -> String:
+	if device.get("source") == "beia_lab" and device.has("name"):
+		return str(device["name"])
 	if device.get("source") == "virtual_yaml" and device["device_type"] == "illuminance_sensor":
 		return "External light sensor" if str(device["device_id"]).begins_with("external_") else "Internal light sensor"
 	return device_names.get(device["device_type"], device["device_type"].capitalize())
@@ -300,6 +310,13 @@ func _update_inspector() -> void:
 					description += "Brightness: %d / 255\nHue: %.0f° · Saturation: %.0f %%\n\n" % [attrs["brightness"], attrs["hs_color"][0], attrs["hs_color"][1]]
 				if attrs.has("current_position"):
 					description += "Open: %.1f %%\nFull travel: %d s · Update: %d s\n\n" % [attrs["current_position"], attrs["open_close_duration"], attrs["open_close_tick"]]
+			if device.get("source") == "beia_lab":
+				var lines: Array[String] = []
+				for key in attrs:
+					if key in ["open_close_duration", "open_close_tick"]:
+						continue
+					lines.append("%s: [b]%s[/b]" % [str(key).replace("_", " ").capitalize(), str(attrs[key])])
+				description += "\n".join(lines.slice(0, 6)) + "\n\n"
 			if attrs.has("1.OnOff.OnOff"):
 				description += "[b]" + ("Powered on" if attrs["1.OnOff.OnOff"] else "Powered off") + "[/b]\n\n"
 			if attrs.has("1.LevelControl.CurrentLevel"):
@@ -352,6 +369,8 @@ func _render_presence() -> void:
 	var where: String = resident.current_room.replace("_", " ").capitalize() if not resident.current_room.is_empty() else "Hallway / outdoors"
 	presence_label.text = where + ("    ·    Connected" if presence_online else "    ·    Connecting…")
 	for rid in last_state.get("rooms", {}):
+		if not shell["presence_sensors"].has(rid):
+			continue
 		var data: Dictionary = last_state["rooms"][rid].get("presence", {"state": false, "people_count": 0})
 		var sensor: Dictionary = shell["presence_sensors"][rid]
 		var m: StandardMaterial3D = sensor["indicator"].material_override
@@ -515,6 +534,54 @@ func _build_device_controls() -> void:
 				apply.pressed.connect(func(): _invoke_selected("turn_on", {"brightness": int(brightness.value), "hs_color": [color.color.h * 360, color.color.s * 100]}))
 				Dashboard.primary(apply)
 				device_controls.add_child(apply)
+			elif device.get("source") == "beia_lab":
+				var acts: Dictionary = device.get("actions", {})
+				if acts.has("switch_turn_on"):
+					_action_button(buttons, "Turn on", "switch_turn_on")
+					_action_button(buttons, "Turn off", "switch_turn_off")
+				elif acts.has("cover_open_cover"):
+					_action_button(buttons, "Open", "cover_open_cover")
+					_action_button(buttons, "Close", "cover_close_cover")
+					_action_button(buttons, "Stop", "cover_stop_cover")
+					if acts.has("cover_set_cover_position"):
+						var pos_slider := HSlider.new()
+						pos_slider.min_value = 0
+						pos_slider.max_value = 100
+						pos_slider.step = 1
+						pos_slider.value = float(attrs.get("current_position", 0))
+						pos_slider.focus_mode = Control.FOCUS_NONE
+						device_controls.add_child(pos_slider)
+						var apply_pos := Button.new()
+						apply_pos.text = "Set opening"
+						apply_pos.focus_mode = Control.FOCUS_NONE
+						apply_pos.pressed.connect(func(): _invoke_selected("cover_set_cover_position", {"position": int(pos_slider.value)}))
+						Dashboard.primary(apply_pos)
+						device_controls.add_child(apply_pos)
+				elif acts.has("climate_set_hvac_mode"):
+					_action_button(buttons, "Cool", "climate_set_hvac_mode", {"hvac_mode": "cool"})
+					_action_button(buttons, "Heat", "climate_set_hvac_mode", {"hvac_mode": "heat"})
+					_action_button(buttons, "Off", "climate_set_hvac_mode", {"hvac_mode": "off"})
+					var temp_slider := HSlider.new()
+					temp_slider.min_value = 16
+					temp_slider.max_value = 30
+					temp_slider.step = 0.5
+					temp_slider.value = float(attrs.get("climate_temperature", 22))
+					temp_slider.focus_mode = Control.FOCUS_NONE
+					device_controls.add_child(temp_slider)
+					var apply_temp := Button.new()
+					apply_temp.text = "Set temperature"
+					apply_temp.focus_mode = Control.FOCUS_NONE
+					apply_temp.pressed.connect(func(): _invoke_selected("climate_set_temperature", {"temperature": float(temp_slider.value)}))
+					Dashboard.primary(apply_temp)
+					device_controls.add_child(apply_temp)
+				elif acts.has("fan_set_percentage"):
+					_action_button(buttons, "Purifier 100%", "fan_set_percentage", {"percentage": 100})
+					_action_button(buttons, "Auto", "fan_set_preset_mode", {"preset_mode": "auto"})
+					_action_button(buttons, "Off", "fan_turn_off")
+					var dehum_row := HBoxContainer.new()
+					device_controls.add_child(dehum_row)
+					_action_button(dehum_row, "Dehum On", "dehumidifier_turn_on")
+					_action_button(dehum_row, "Dehum Off", "dehumidifier_turn_off")
 			else:
 				_action_button(buttons, "Open", "open_cover")
 				_action_button(buttons, "Close", "close_cover")

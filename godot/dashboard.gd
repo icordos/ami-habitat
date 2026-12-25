@@ -22,7 +22,8 @@ const PATHS := {
 	"device":"M6 3H18Q20 3 20 5V19Q20 21 18 21H6Q4 21 4 19V5Q4 3 6 3ZM9 17H15M8 7H9",
 	"mission":"M6 22V3M6 4Q10 1 14 4Q18 7 21 4V15Q18 18 14 15Q10 12 6 15",
 	"keys":"M2 5H22V19H2ZM6 10H6.5M10 10H10.5M14 10H14.5M18 10H18.5M8 15H16",
-	"focus":"M8 3H3V8M16 3H21V8M3 16V21H8M21 16V21H16M12 9a3 3 0 1 0 .01 0"
+	"focus":"M8 3H3V8M16 3H21V8M3 16V21H8M21 16V21H16M12 9a3 3 0 1 0 .01 0",
+	"sim":"M4 17L10 11L14 15L20 7M16 7H20V11"
 }
 static var icons := {}
 
@@ -144,10 +145,11 @@ static func mount(view) -> void:
 	brand.add_child(view.status)
 	var mode := tool(brand,"moon","Switch to evening lighting",view._toggle_lighting)
 	mode.name = "LightingSwitch"
-	mode.pressed.connect(func():
-		mode.icon = icon("sun" if view.lighting.night else "moon",GOLD if view.lighting.night else TEXT)
-		mode.tooltip_text = "Switch to daylight" if view.lighting.night else "Switch to evening lighting")
+	view.lighting_button = mode
 	tool(brand,"focus","Reset camera  ·  Home",view._reset_camera)
+	view.sim_toggle = tool(brand,"sim","Toggle live physics simulator controls",func(): view.sim_panel.visible = not view.sim_panel.visible)
+	view.sim_toggle.text = " Physics"
+	view.sim_toggle.hide()
 	var controls := row(panel(ui,theme,Control.PRESET_TOP_RIGHT,Rect2(-826,20,446,64)))
 	view.picker.custom_minimum_size.x = 254
 	view.picker.clip_text = true
@@ -251,6 +253,89 @@ static func mount(view) -> void:
 	context.add_child(view.interaction_buttons)
 	context.add_child(view.interaction_feedback)
 	view.interaction_feedback.hide()
+
+	view.sim_panel = panel(ui, theme, Control.PRESET_TOP_LEFT, Rect2(20, 96, 336, 0), 14)
+	view.sim_panel.hide()
+	var sim_box := VBoxContainer.new()
+	sim_box.add_theme_constant_override("separation", 8)
+	view.sim_panel.add_child(sim_box)
+	var sim_head := row(sim_box, 8)
+	var sim_title := label("BEIA PHYSICS", 12, GOLD, true)
+	expand(sim_title)
+	sim_head.add_child(sim_title)
+	view.sim_run_button = Button.new()
+	view.sim_run_button.text = "Pause"
+	view.sim_run_button.focus_mode = Control.FOCUS_NONE
+	view.sim_run_button.pressed.connect(view._sim_toggle_running)
+	sim_head.add_child(view.sim_run_button)
+	view.sim_reset_button = Button.new()
+	view.sim_reset_button.text = "Reset"
+	view.sim_reset_button.focus_mode = Control.FOCUS_NONE
+	view.sim_reset_button.pressed.connect(view._sim_reset)
+	sim_head.add_child(view.sim_reset_button)
+
+	view.sim_summary = label("Sun — · Out —", 12, MUTED)
+	view.sim_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	sim_box.add_child(view.sim_summary)
+
+	var speeds := row(sim_box, 6)
+	speeds.add_child(label("Speed", 12, MUTED))
+	for spd in [1, 10, 60, 240]:
+		var speed_val: float = float(spd)
+		var btn := Button.new()
+		btn.text = "%d×" % int(spd)
+		btn.focus_mode = Control.FOCUS_NONE
+		btn.pressed.connect(func(): view._send_sim({"speed": speed_val}))
+		expand(btn)
+		speeds.add_child(btn)
+		view.sim_speed_buttons[int(spd)] = btn
+
+	view.sim_auto_check = CheckButton.new()
+	view.sim_auto_check.text = "Auto weather & load"
+	view.sim_auto_check.focus_mode = Control.FOCUS_NONE
+	view.sim_auto_check.toggled.connect(view._sim_auto_toggled)
+	sim_box.add_child(view.sim_auto_check)
+
+	var specs := [
+		["clock_hour", "Clock hour", 0.0, 23.95, 0.25, "h"],
+		["outdoor_temperature", "Outdoor temp", -10.0, 45.0, 0.5, "°C"],
+		["outdoor_humidity", "Outdoor humidity", 0.0, 100.0, 1.0, "%"],
+		["outdoor_pm25", "Outdoor PM2.5", 0.0, 200.0, 1.0, "µg/m³"],
+		["cloud_cover", "Cloud cover", 0.0, 100.0, 1.0, "%"],
+		["base_load", "Building load", 0.0, 8000.0, 100.0, "W"],
+	]
+	for spec in specs:
+		var key: String = spec[0]
+		var caption: String = spec[1]
+		var lo: float = spec[2]
+		var hi: float = spec[3]
+		var step: float = spec[4]
+		var unit: String = spec[5]
+		var hdr := row(sim_box, 6)
+		var name_lbl := label(caption, 12, TEXT)
+		expand(name_lbl)
+		hdr.add_child(name_lbl)
+		var val_lbl := label("—", 12, MINT, true)
+		hdr.add_child(val_lbl)
+		var slider := HSlider.new()
+		slider.min_value = lo
+		slider.max_value = hi
+		slider.step = step
+		slider.focus_mode = Control.FOCUS_NONE
+		var entry := {"slider": slider, "label": val_lbl, "name_label": name_lbl, "caption": caption, "unit": unit, "dragging": false}
+		slider.drag_started.connect(func(): entry["dragging"] = true)
+		slider.drag_ended.connect(func(changed):
+			entry["dragging"] = false
+			if changed:
+				view._send_sim({key: float(slider.value)}))
+		slider.value_changed.connect(func(v):
+			val_lbl.text = "%.1f %s" % [float(v), unit] if step < 1.0 else "%.0f %s" % [float(v), unit])
+		sim_box.add_child(slider)
+		view.sim_sliders[key] = entry
+
+static func update_lighting_button(button: Button, night: bool) -> void:
+	button.icon = icon("sun" if night else "moon", GOLD if night else TEXT)
+	button.tooltip_text = "Switch to daylight" if night else "Switch to evening lighting"
 
 static func device_row(title: String, type: String, room: String) -> Button:
 	var button := Button.new()

@@ -89,7 +89,7 @@ class Runtime:
                 scenario_ranges = load_ranges(scenario_semantics.get("ranges", {}))
             if payload.get("beia_lab"):
                 from .beia_lab import BeiaHome
-                candidate = BeiaHome(lambda: self._virtual_presence,
+                candidate = BeiaHome(self._presence,
                                      tick_interval=config.tick_interval, base_time=config.base_time)
             elif "virtual_devices" in payload:
                 from .virtual_devices import VirtualHome
@@ -118,17 +118,22 @@ class Runtime:
             self.scenario_semantics = scenario_semantics
             self.scenario_ranges = scenario_ranges
             self.revision += 1
-            self._occupants.clear()
+            self._occupants = {}
             self.home.start_simulation()
             return self.snapshot()
 
-    def _presence(self):
+    def _active_occupants(self):
+        # BEIA reads leases on its simulation thread, even between API requests.
+        # Writers replace the mapping so readers never need the runtime lock
+        # while a request is waiting for the simulation queue.
         now = self._clock()
-        self._occupants = {actor: entry for actor, entry in self._occupants.items()
-                           if now - entry["updated_at"] < self.PRESENCE_LEASE_SECONDS}
+        return {actor: entry for actor, entry in self._occupants.items()
+                if now - entry["updated_at"] < self.PRESENCE_LEASE_SECONDS}
+
+    def _presence(self):
         room_ids = self.home.devices_by_room.keys() | self.home.aggregators_by_room.keys() if self.home else set()
         counts = {rid: 0 for rid in room_ids}
-        for entry in self._occupants.values():
+        for entry in self._active_occupants().values():
             counts[entry["room_id"]] += 1
         return {rid: {"state": count > 0, "people_count": count} for rid, count in counts.items()}
 
@@ -140,10 +145,12 @@ class Runtime:
             presence = self._presence()
             if room_id is not None and room_id not in presence:
                 raise ScenarioError("Unknown room")
+            occupants = self._active_occupants()
             if room_id is None:
-                self._occupants.pop(actor_id, None)
+                occupants.pop(actor_id, None)
             else:
-                self._occupants[actor_id] = {"room_id": room_id, "updated_at": self._clock()}
+                occupants[actor_id] = {"room_id": room_id, "updated_at": self._clock()}
+            self._occupants = occupants
             self._virtual_presence = self._presence()
             return {"revision": self.revision, "rooms": self._virtual_presence,
                     "lease_seconds": self.PRESENCE_LEASE_SECONDS}
@@ -192,9 +199,24 @@ class Runtime:
                 raise ScenarioError(result.error_detail or result.error_message)
             return {"revision": self.revision, "device_id": device_id, "attributes": result.data}
 
+    def get_beia_sim(self):
+        with self.lock:
+            if self.home is None or not hasattr(self.home, "sim_state"):
+                raise KeyError("BEIA simulator is not active")
+            return self.home.sim_state()
+
+    def update_beia_sim(self, updates: dict):
+        with self.lock:
+            if self.home is None or not hasattr(self.home, "apply_sim_controls"):
+                raise KeyError("BEIA simulator is not active")
+            try:
+                return self.home.apply_sim_controls(updates)
+            except ValueError as exc:
+                raise ScenarioError(str(exc)) from exc
+
     def close(self):
         with self.lock:
             if self.home is not None:
                 self.home.stop_simulation()
                 self.home = None
-            self._occupants.clear()
+            self._occupants = {}

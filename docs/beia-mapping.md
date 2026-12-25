@@ -26,10 +26,25 @@ Comfort targets from `beia.yaml`:
 - `carbon_dioxide_concentration`: max `1000 ppm`
 - `pm25_mass_concentration`: max `25 μg/m³`
 
-## Coupled site physics
+## Coupled site physics & time-evolving simulator
 
-`backend/beia_lab.py` implements `BeiaHome` on SimuHome's virtual clock (`GET /_clock` serves `sensor.sim_time`):
+`backend/beia_lab.py` implements `BeiaHome` on an accelerated simulated clock (`speed` simulated minutes per real minute, defaulting to `10×`; `GET /_clock` serves `sensor.sim_time` and rolls across midnight/year):
 
-- **Garaj:** Indoor temperature exchanges with outdoors (faster when `actuator_geam_2` is open) and responds to `lg_garaj_hvac` (powered via `priza_inteligenta_fibaro` and controllable either directly or through `broadlink_rm4_pro_garaj` IR codes). Humidity responds to ventilation and `blue_air_garage`'s dehumidifier; PM2.5 responds to ventilation and `blue_air_garage`'s purifier; CO2 and `optix_lg/motion` respond to resident presence in `garaj`.
-- **Peroni 22:** Building heating holds 20 °C while `deschidere_inchidere_geam_telecontact` pulls room temperature toward outdoors.
-- **Solar & Grid:** Solar elevation for Bucharest (44.43° N, 26.10° E) drives `solaredge_i4` and `solarassistant_effekta` PV production. `solaredge_i4_m1/ac_power` reports net grid power (positive = export, negative = import) against the building base load plus live appliance draw.
+- **Diurnal environment (`auto_weather: true`):** Driven continuously by the Bucharest solar clock (44.43° N, 26.10° E): outdoor temperature, outdoor humidity, cloud cover, barometric pressure, urban PM2.5 rush-hour waves, daylight illuminance in Garaj (coupled to `actuator_geam_2`), and workday building/Effekta loads all evolve smoothly over time, including across midnight and New Year. Temperature and humidity also follow the season (about 0 °C on average in January, 24 °C in July). The clock always runs on Bucharest time, whatever the host's time zone. Setting any individual parameter manually pins that variable until `auto_weather` is re-enabled or reset.
+- **Garaj** — Indoor temperature exchanges with outdoors (faster when `actuator_geam_2` is open) and responds to `lg_garaj_hvac` (powered via `priza_inteligenta_fibaro` and controllable either directly or through `broadlink_rm4_pro_garaj` IR codes).
+  - Ventilation affects humidity and PM2.5. The Blue Air purifier removes particles. Its dehumidifier removes up to 0.5 percentage points of relative humidity per simulated minute while humidity exceeds its target (default 50%, adjustable from 30% to 80%). It resumes automatically if humidity rises above the target.
+  - Residents trigger `optix_lg/motion` and generate CO₂. Each presence report lasts six real seconds, regardless of simulation speed. Once the last report expires, motion clears and CO₂ generation stops even if nobody polls the API. Setting `occupancy` to true keeps the room occupied independently of those reports.
+- **Peroni 22:** Building heating holds 20 °C while `deschidere_inchidere_geam_telecontact` pulls room temperature toward outdoors. Five Fibaro flood sensors (`flood_sensor_1/2/3/4/6`) report moisture alarms and room temperature.
+- **Solar & Grid:** Bucharest solar elevation and cloud cover drive 3-phase `solaredge_i4` production and `solarassistant_effekta` PV input / 48 V LiFePO4 battery SoC / Voltronic priority logic. `solaredge_i4_m1/ac_power` reports net grid power (positive = export, negative = import) against the live building load plus appliance draw.
+
+### Simulator controls API & Godot panel
+
+Inspect or steer the physics simulation live via `GET /api/beia/sim` and `POST /api/beia/sim` (accepting short keys like `speed`, `clock_hour`, `outdoor_temperature`, `outdoor_humidity`, `outdoor_pm25`, `cloud_cover`, `base_load`, `running`, `auto_weather`, `reset`, or Home Assistant entity IDs like `number.sim_outdoor_temperature` and `switch.sim_flood1`):
+
+```sh
+curl -fsS http://127.0.0.1:8088/api/beia/sim
+curl -fsS -X POST -H 'Content-Type: application/json' \
+  -d '{"speed":60,"clock_hour":14.5,"cloud_cover":10}' http://127.0.0.1:8088/api/beia/sim
+```
+
+In Godot, the **BEIA Physics** panel lets you pause/resume, switch simulation speed (`1×`, `10×`, `60×`, `240×`), scrub the time of day, toggle diurnal auto-weather, or override outdoor conditions (overridden values are marked *pinned*) while the 3D scene lighting dynamically follows the simulated sun elevation.

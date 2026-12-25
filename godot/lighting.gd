@@ -49,9 +49,34 @@ void fragment() {
 
 func set_night(value: bool) -> void:
 	night = value
+	sun.rotation_degrees = Vector3(-53, -110, 0)
 	sky.set_shader_parameter("evening", value)
 	sun.light_energy = 0.31 if value else 0.435
 	sun.light_color = Color("96b4ff") if value else Color("ffe0ac")
 	fill.light_energy = 0.14 if value else 0.17
 	settings.ambient_light_color = Color("a1b6ff") if value else Color("fff3ff")
 	settings.ambient_light_energy = 0.25 if value else 0.40
+
+
+func is_solar_night(elevation_deg: float) -> bool:
+	return elevation_deg < 2.0
+
+
+func set_solar(elevation_deg: float, cloud_pct: float = 0.0, clock_hour: float = 12.0) -> void:
+	# Drive scene sun angle, warmth, and day/night atmosphere from simulated solar elevation.
+	var day := clampf((elevation_deg + 6.0) / 34.0, 0.0, 1.0)
+	var cloud_dim := 1.0 - 0.32 * clampf(cloud_pct / 100.0, 0.0, 1.0)
+	var golden := clampf(1.0 - absf(elevation_deg - 6.0) / 14.0, 0.0, 1.0)
+	night = is_solar_night(elevation_deg)
+	sky.set_shader_parameter("evening", night)
+	var pitch := -clampf(maxf(elevation_deg, 12.0), 12.0, 72.0)
+	# East to west by day; the dim night light swings back so no hour boundary jumps.
+	var progress := fposmod(clock_hour - 6.0, 24.0) / 12.0
+	var azimuth := -150.0 + (progress if progress <= 1.0 else 2.0 - progress) * 110.0
+	sun.rotation_degrees = Vector3(pitch, azimuth, 0.0)
+	var base_sun := Color("8aa8f5").lerp(Color("fff0d4"), day)
+	sun.light_color = base_sun.lerp(Color("ffad66"), golden * 0.65)
+	sun.light_energy = lerpf(0.24, 0.48 * cloud_dim, day)
+	fill.light_energy = lerpf(0.12, 0.19 * cloud_dim, day)
+	settings.ambient_light_color = Color("8ca3e8").lerp(Color("f5f6ff"), day).lerp(Color("ffd0a6"), golden * 0.35)
+	settings.ambient_light_energy = lerpf(0.22, 0.42 * cloud_dim, day)

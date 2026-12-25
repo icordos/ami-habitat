@@ -55,6 +55,18 @@ var interaction_buttons := VBoxContainer.new()
 var interaction_feedback := Label.new()
 var interaction_key := ""
 var interaction_busy := false
+var manual_lighting := false
+var lighting_button: Button
+var sim_toggle: Button
+var sim_panel: PanelContainer
+var sim_run_button: Button
+var sim_reset_button: Button
+var sim_auto_check: CheckButton
+var sim_summary: Label
+var sim_speed_buttons: Dictionary = {}
+var sim_sliders: Dictionary = {}
+var sim_syncing := false
+var sim_request := HTTPRequest.new()
 
 
 
@@ -77,6 +89,9 @@ func _ready() -> void:
 	add_child(presence_request)
 	presence_request.timeout = 3.0
 	presence_request.request_completed.connect(_presence_completed)
+	add_child(sim_request)
+	sim_request.timeout = 5.0
+	sim_request.request_completed.connect(_sim_completed)
 	Dashboard.mount(self)
 	await _catalog()
 	var timer := Timer.new()
@@ -192,7 +207,16 @@ func _apply_state(state: Dictionary) -> void:
 	last_state = state
 	if int(state["revision"]) != revision:
 		revision = int(state["revision"])
+		manual_lighting = false
 		_build_world(state["rooms"])
+		if state.has("simulator"):
+			sim_toggle.show()
+			sim_panel.show()
+		else:
+			sim_toggle.hide()
+			sim_panel.hide()
+			lighting.set_night(false)
+			_lighting_changed()
 		for i in range(picker.item_count):
 			if picker.get_item_metadata(i) == state.get("scenario_id"):
 				picker.select(i)
@@ -254,14 +278,104 @@ func _apply_state(state: Dictionary) -> void:
 					light.visible = not lighting.night
 	_update_inspector()
 	_render_presence()
+	_update_simulator_panel(state.get("simulator", {}))
 
 
 func _toggle_lighting() -> void:
 	lighting.set_night(not lighting.night)
+	# Switching back to what the simulated sun shows resumes following it.
+	var sim: Dictionary = last_state.get("simulator", {})
+	manual_lighting = sim.is_empty() or lighting.night != lighting.is_solar_night(float(sim.get("sun_elevation", 30.0)))
+	if not manual_lighting:
+		_follow_sun(sim)
+	_lighting_changed()
+
+
+func _follow_sun(sim: Dictionary) -> void:
+	lighting.set_solar(float(sim.get("sun_elevation", 30.0)), float(sim.get("cloud_cover", 20.0)), float(sim.get("clock_hour", 12.0)))
+
+
+func _lighting_changed() -> void:
+	Dashboard.update_lighting_button(lighting_button, lighting.night)
 	for visual in device_visuals.values():
 		var light = visual.root.get_node_or_null("Daylight")
 		if light:
 			light.visible = not lighting.night
+
+
+func _update_simulator_panel(sim: Variant) -> void:
+	if not (sim is Dictionary) or sim.is_empty():
+		return
+	var elev := float(sim.get("sun_elevation", 30.0))
+	var cloud := float(sim.get("cloud_cover", 20.0))
+	if not manual_lighting:
+		_follow_sun(sim)
+		_lighting_changed()
+	sim_syncing = true
+	var running := bool(sim.get("running", true))
+	sim_run_button.text = "Pause" if running else "Resume"
+	var auto := bool(sim.get("auto_weather", true))
+	sim_auto_check.button_pressed = auto
+	# Pins only matter while auto weather drives the other values.
+	var pinned: Array = sim.get("manual_overrides", []) if auto else []
+	sim_auto_check.text = "Auto weather & load" + ("  ·  %d pinned" % pinned.size() if not pinned.is_empty() else "")
+	sim_auto_check.tooltip_text = "Switch off and on again to release pinned values" if not pinned.is_empty() else ""
+	sim_summary.text = "Sun %.1f°  ·  Out %.1f°C / %.0f%% RH\nPM2.5 %.0f µg/m³  ·  Cloud %.0f%%  ·  %.0f×\nHVAC: %s" % [
+		elev, float(sim.get("outdoor_temperature", 0.0)), float(sim.get("outdoor_humidity", 0.0)),
+		float(sim.get("outdoor_pm25", 0.0)), cloud, float(sim.get("speed", 1.0)),
+		str(sim.get("lg_hvac_state", "off")),
+	]
+	var cur_speed := roundi(float(sim.get("speed", 1.0)))
+	for spd in sim_speed_buttons:
+		var btn: Button = sim_speed_buttons[spd]
+		btn.modulate = Dashboard.MINT if int(spd) == cur_speed else Color.WHITE
+	for key in sim_sliders:
+		var entry: Dictionary = sim_sliders[key]
+		var is_pinned: bool = key in pinned
+		entry["name_label"].text = entry["caption"] + ("  ·  pinned" if is_pinned else "")
+		entry["name_label"].add_theme_color_override("font_color", Dashboard.GOLD if is_pinned else Dashboard.TEXT)
+		if entry["dragging"] or not sim.has(key):
+			continue
+		var slider: HSlider = entry["slider"]
+		var val := float(sim[key])
+		slider.value = val
+		var unit: String = entry["unit"]
+		entry["label"].text = "%.1f %s" % [val, unit] if slider.step < 1.0 else "%.0f %s" % [val, unit]
+	sim_syncing = false
+
+
+func _sim_toggle_running() -> void:
+	var sim: Variant = last_state.get("simulator", {})
+	var running := bool(sim.get("running", true)) if sim is Dictionary else true
+	_send_sim({"running": not running})
+
+
+func _sim_reset() -> void:
+	manual_lighting = false
+	_send_sim({"reset": true})
+
+
+func _sim_auto_toggled(pressed: bool) -> void:
+	if sim_syncing:
+		return
+	_send_sim({"auto_weather": pressed})
+
+
+func _send_sim(payload: Dictionary) -> void:
+	if sim_request.get_http_client_status() != HTTPClient.STATUS_DISCONNECTED:
+		sim_request.cancel_request()
+	sim_request.request(base_url + "/api/beia/sim", PackedStringArray(["Content-Type: application/json"]),
+		HTTPClient.METHOD_POST, JSON.stringify(payload))
+
+
+func _sim_completed(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+	if result != HTTPRequest.RESULT_SUCCESS or code != 200:
+		return
+	var data: Variant = JSON.parse_string(body.get_string_from_utf8())
+	if data is Dictionary:
+		last_state["simulator"] = data
+		_update_simulator_panel(data)
+		_poll()
 
 
 func _sensor_readout(value: Variant) -> String:

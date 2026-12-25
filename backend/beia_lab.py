@@ -1,13 +1,14 @@
-"""BEIA Living Lab simulation model for AmI-Habitat.
+"""BEIA Living Lab complete physics simulator for AmI-Habitat.
 
-Faithfully mirrors the five areas, 22 devices, actions, and coupled site physics
-from aimas-upb/beia-living-lab-simulator and aimas-upb/llm-agents-for-ami
+Faithfully mirrors the five areas, 22 equipment devices, simulator controls,
+test oracles, and time-evolving site physics from
+aimas-upb/beia-living-lab-simulator and aimas-upb/llm-agents-for-ami
 (BEIA-prototype branch: beia.yaml).
 """
 from __future__ import annotations
 
 from copy import deepcopy
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 import math
 
 from src.simulator.domain.clusters.basic_information import BasicInformationCluster
@@ -32,7 +33,6 @@ EFFEKTA_BACK_TO_GRID = 20.0
 EFFEKTA_BACK_TO_BATTERY = 50.0
 
 DEHUM_RATE = 0.5      # %RH removed per simulated minute
-DEHUM_FLOOR = 30.0
 W1_DURATION = 10.0    # Peroni 22 Telecontact window: 10 s full travel (10 %/s)
 W2_DURATION = 20.0    # Garaj Actuator geam 2: 20 s full travel (5 %/s)
 
@@ -44,57 +44,60 @@ FAN_PRESETS = ("auto", "night")
 OUTPUT_PRIORITIES = ("Solar/Battery/Utility", "Solar/Utility/Battery", "Utility/Solar/Battery")
 CHARGER_PRIORITIES = ("Solar first", "Solar and utility simultaneously", "Solar only")
 
-UNITS_BY_PROPERTY = {
-    "temperature": "°C",
-    "climate_temperature": "°C",
-    "climate_current_temperature": "°C",
-    "max_temperature": "°C",
-    "min_temperature": "°C",
-    "average_temperature": "°C",
-    "alarm_threshold": "°C",
-    "humidity": "%",
-    "dehumidifier_humidity": "%",
-    "fan_percentage": "%",
-    "current_position": "%",
-    "target_position": "%",
-    "battery_state_of_charge": "%",
-    "load_percentage": "%",
-    "co2": "ppm",
-    "pm25": "μg/m³",
-    "pressure": "mbar",
-    "noise": "dB",
-    "illuminance": "lx",
-    "power": "W",
-    "ac_power": "W",
-    "dc_power": "W",
-    "pv_power": "W",
-    "battery_power": "W",
-    "load_power": "W",
-    "grid_power": "W",
-    "energy": "kWh",
-    "ac_energy_kwh": "kWh",
-    "imported_kwh": "kWh",
-    "exported_kwh": "kWh",
-    "pv_energy": "kWh",
-    "load_energy": "kWh",
-    "grid_energy_in": "kWh",
-    "dc_voltage": "V",
-    "pv_voltage": "V",
-    "battery_voltage": "V",
-    "grid_voltage": "V",
-    "ac_output_voltage": "V",
-    "ac_current": "A",
-    "dc_current": "A",
-    "pv_current": "A",
-    "battery_current": "A",
-    "ac_frequency": "Hz",
-    "grid_frequency": "Hz",
-    "ac_output_frequency": "Hz",
+# Simulator numeric controls: short key -> (world key, min, max, auto-weather overridable)
+SIM_NUMBERS = {
+    "speed": ("speed", 0.1, 360.0, False),
+    "clock_hour": ("clock_h", 0.0, 23.99, False),
+    "cloud_cover": ("cloud", 0.0, 100.0, True),
+    "outdoor_temperature": ("t_out", -30.0, 45.0, True),
+    "outdoor_humidity": ("h_out", 0.0, 100.0, True),
+    "outdoor_pm25": ("pm25_out", 0.0, 500.0, True),
+    "pressure": ("pressure", 950.0, 1060.0, True),
+    "illuminance": ("illuminance", 0.0, 10000.0, True),
+    "hotspot1": ("hotspot1", -40.0, 300.0, False),
+    "hotspot2": ("hotspot2", -40.0, 300.0, False),
+    "plug_load": ("plug_load", 0.0, 3600.0, False),
+    "base_load": ("base_load", 0.0, 20000.0, True),
+    "effekta_load": ("effekta_load", 0.0, 5000.0, True),
+}
+
+SIM_SWITCHES = {
+    "running": "running",
+    "auto_weather": "auto_weather",
+    "occupancy": "occupancy",
+    "netatmo_online": "netatmo_online",
+    "ccu3_online": "ccu3_online",
+    "ccu3_alarm": "ccu3_alarm",
+    "ccu3_service": "ccu3_service",
+    "sa_online": "sa_online",
+    **{f"flood{n}": f"flood{n}" for n in FLOOD_SENSORS},
 }
 
 
 def _clamp(value: float, lo: float, hi: float) -> float:
     return max(lo, min(hi, value))
+
+
+def site_offset_hours(epoch: float) -> float:
+    """UTC offset in Bucharest (EU DST rule; computed so Windows needs no tz database)."""
+    year = datetime.fromtimestamp(epoch, timezone.utc).year
+
+    def last_sunday(month: int) -> float:
+        end = datetime(year, month, 31, 1, tzinfo=timezone.utc)
+        return (end - timedelta(days=(end.weekday() + 1) % 7)).timestamp()
+
+    return 3.0 if last_sunday(3) <= epoch < last_sunday(10) else 2.0
+
+
+def site_moment(epoch: float) -> datetime:
+    return datetime.fromtimestamp(epoch, timezone(timedelta(hours=site_offset_hours(epoch))))
+
+
+def site_epoch(local: datetime) -> float:
+    """Epoch of a naive Bucharest wall-clock time, whatever the host's time zone."""
+    winter = local.replace(tzinfo=timezone(timedelta(hours=2))).timestamp()
+    summer = winter - 3600.0
+    return summer if site_offset_hours(summer) == 3.0 else winter
 
 
 def sun_elevation(day_of_year: int, local_hour: float, utc_offset: float) -> float:
@@ -120,12 +123,29 @@ def pv_fraction(elevation_deg: float, cloud_pct: float) -> float:
     return 0.88 * clear * (1.0 - 0.75 * (cloud_pct / 100.0) ** 1.5)
 
 
+def _workday_curve(local_hour: float) -> float:
+    """Smooth 0..1 activity envelope peaking during office/lab hours (08:00-18:00)."""
+    morning = 1.0 / (1.0 + math.exp(-(local_hour - 7.5) * 1.4))
+    evening = 1.0 / (1.0 + math.exp((local_hour - 18.5) * 1.2))
+    return morning * evening
+
+
+def _rush_hour(local_hour: float, peak: float, width: float) -> float:
+    """Bell curve around a daily peak, using circular distance so midnight is seamless."""
+    distance = (local_hour - peak + 12.0) % 24.0 - 12.0
+    return math.exp(-(distance / width) ** 2)
+
+
 def default_world() -> dict:
     return {
+        # Clock & simulation controls
+        "speed": 10.0,         # simulated minutes per real minute (10x real time)
+        "running": True,
+        "auto_weather": True,  # natural diurnal evolution for non-overridden outdoor/load values
         # Outdoor weather & solar conditions
         "cloud": 20.0,
-        "t_out": 15.0,
-        "h_out": 60.0,
+        "t_out": 22.0,
+        "h_out": 52.0,
         "pm25_out": 15.0,
         "pressure": 1013.0,
         # Garaj indoor state
@@ -143,11 +163,13 @@ def default_world() -> dict:
         "threshold2": 60.0,
         "plug_load": 60.0,
         "hm_energy": 0.0,
-        # Connectivity & alarms
+        # Connectivity, occupancy & alarms
+        "occupancy": False,
         "netatmo_online": True,
         "ccu3_online": True,
         "ccu3_alarm": False,
         "ccu3_service": False,
+        "sa_online": True,
         **{f"flood{n}": False for n in FLOOD_SENSORS},
         # Actuators
         "tv": False,
@@ -219,6 +241,14 @@ def _require_choice(value, allowed: tuple[str, ...], name: str) -> str:
     return value
 
 
+def _require_bool(value, name: str) -> bool:
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str) and value.strip().lower() in ("on", "true", "1", "off", "false", "0"):
+        return value.strip().lower() in ("on", "true", "1")
+    raise ValueError(f"{name} must be a boolean")
+
+
 class BeiaDevice(Device):
     """One equipment artifact in the BEIA living lab, backed by shared site physics."""
 
@@ -266,25 +296,28 @@ class BeiaDevice(Device):
 
 
 class BeiaHome(Home):
-    """SimuHome World running the 5-area, 22-device BEIA Living Lab."""
+    """SimuHome World running the 5-area, 22-device BEIA Living Lab with full time-evolving physics."""
 
     def __init__(self, people_provider, *, tick_interval: float = 0.1,
                  base_time: str = "2026-09-24 12:00:00", **kwargs):
         super().__init__(enable_aggregators=False, tick_interval=tick_interval, base_time=base_time, **kwargs)
         self.people_provider = people_provider
+        self._base_epoch = site_epoch(datetime.strptime(base_time, "%Y-%m-%d %H:%M:%S"))
+        self.sim_epoch = self._base_epoch
         self.world = default_world()
+        self.manual_overrides: set[str] = set()
+        self._effekta_snapshot: dict | None = None
         self._register_devices()
+        self._update_environment()
         self._update_derived()
+        self._effekta_snapshot = self._compute_effekta_attributes()
 
-    def _sim_moment(self) -> datetime:
-        return datetime.fromtimestamp(self.virtual_epoch_seconds + self.get_virtual_now_seconds()).astimezone()
+    def sim_moment(self) -> datetime:
+        """Current simulated timestamp, in Bucharest time, on the BEIA speed-scaled clock."""
+        return site_moment(self.sim_epoch)
 
     def _garaj_occupied(self) -> bool:
-        return self.people_provider().get("garaj", {}).get("people_count", 0) > 0
-
-    def has_moving_windows(self) -> bool:
-        w = self.world
-        return abs(w["w1_target"] - w["w1_pos"]) > 1e-6 or abs(w["w2_target"] - w["w2_pos"]) > 1e-6
+        return bool(self.world["occupancy"]) or self.people_provider().get("garaj", {}).get("people_count", 0) > 0
 
     def _fan_effective_pct(self) -> int:
         w = self.world
@@ -324,14 +357,88 @@ class BeiaHome(Home):
             return "heating"
         return "cooling"
 
+    def _lg_state_text(self) -> str:
+        w = self.world
+        if not w["fibaro_plug"]:
+            return "unpowered (Fibaro plug off)"
+        if not w["lg_power"]:
+            return "standby (IR power off)"
+        return (f"{w['lg_mode']} {w['lg_target']:g} °C, fan {w['lg_fan']}, "
+                f"{'compressor working' if w['lg_active'] else 'at setpoint'}")
+
+    def _update_environment(self) -> None:
+        """Advance diurnal outdoor weather, illuminance, and site load from the simulated clock."""
+        w = self.world
+        moment = self.sim_moment()
+        doy = moment.timetuple().tm_yday
+        local_hour = moment.hour + moment.minute / 60.0 + moment.second / 3600.0
+        offset = moment.utcoffset().total_seconds() / 3600.0
+        w["sun_el"] = sun_elevation(doy, local_hour, offset)
+
+        if not w["auto_weather"]:
+            return
+
+        # Weather runs on absolute time, so calendar and DST boundaries cause no jumps.
+        total_hours = self.sim_epoch / 3600.0
+        phase = 2.0 * math.pi * (total_hours + 3.0 - 9.0) / 24.0  # trough ~03:00, peak ~15:00 (UTC+3)
+        # -1 in late January .. +1 in late July, about +0.5 on the default 24 September.
+        season = math.cos(2.0 * math.pi * (doy + local_hour / 24.0 - 208.0) / 365.25)
+        swing = 6.9 + 3.0 * season  # clear summer days swing more than winter ones
+        work = _workday_curve(local_hour)
+
+        if "cloud" not in self.manual_overrides:
+            cloud = 22.0 + 18.0 * math.sin(2.0 * math.pi * total_hours / 19.0) + 10.0 * math.cos(2.0 * math.pi * total_hours / 7.5)
+            w["cloud"] = _clamp(cloud, 5.0, 85.0)
+
+        if "t_out" not in self.manual_overrides:
+            # Bucharest climate: ~-5..3 C in January, ~10..27 C late September, ~14..34 C in July.
+            w["t_out"] = _clamp(12.0 + 12.5 * season + swing * math.sin(phase) - 2.5 * (w["cloud"] / 100.0), -30.0, 45.0)
+
+        if "h_out" not in self.manual_overrides:
+            # Humidity mirrors temperature: highest at dawn, in winter, and under clouds.
+            w["h_out"] = _clamp(66.0 - 11.0 * season - 2.1 * swing * math.sin(phase) + 12.0 * (w["cloud"] / 100.0), 20.0, 95.0)
+
+        if "pm25_out" not in self.manual_overrides:
+            # Urban background + morning (~08:30) and evening (~19:30) traffic peaks.
+            morning_rush = 18.0 * _rush_hour(local_hour, 8.5, 2.2)
+            evening_rush = 20.0 * _rush_hour(local_hour, 19.5, 2.5)
+            w["pm25_out"] = _clamp(12.0 + morning_rush + evening_rush, 2.0, 500.0)
+
+        if "pressure" not in self.manual_overrides:
+            w["pressure"] = _clamp(
+                1013.2 + 3.5 * math.sin(2.0 * math.pi * total_hours / 36.0)
+                + 1.0 * math.cos(2.0 * phase),
+                950.0, 1060.0,
+            )
+
+        if "illuminance" not in self.manual_overrides:
+            pv_f = pv_fraction(w["sun_el"], w["cloud"])
+            # Twilight glow holds until direct sun outshines it, so dawn and dusk stay monotonic.
+            twilight = 0.015 * _clamp((w["sun_el"] + 6.0) / 6.0, 0.0, 1.0)
+            outdoor_lux = 50000.0 * max(pv_f, twilight)
+            vent = w["w2_pos"] / 100.0
+            w["illuminance"] = _clamp(20.0 + outdoor_lux * (0.015 + 0.045 * vent), 0.0, 10000.0)
+
+        if "base_load" not in self.manual_overrides:
+            # Office/lab site load: ~750 W overnight, ~1500-2100 W daytime.
+            w["base_load"] = _clamp(
+                750.0 + 1150.0 * work + 200.0 * math.sin(2.0 * math.pi * (total_hours + 3.0) / 6.0),
+                200.0, 20000.0,
+            )
+
+        if "effekta_load" not in self.manual_overrides:
+            w["effekta_load"] = _clamp(450.0 + 450.0 * work, 100.0, 5000.0)
+
     def _update_derived(self) -> None:
         self._hvac(0.0)
         self._solar(0.0)
         self._effekta(0.0)
+        if self.world["sa_online"]:
+            self._effekta_snapshot = self._compute_effekta_attributes()
 
     def step_physics(self, dt_seconds: float) -> None:
         w = self.world
-        # Window motors travel at real-time speed (W1: 10 %/s, W2: 5 %/s).
+        # Window motors always move in real time (W1: 10 %/s, W2: 5 %/s).
         for pos, tgt, speed in (("w1_pos", "w1_target", 100.0 / W1_DURATION),
                                 ("w2_pos", "w2_target", 100.0 / W2_DURATION)):
             step = speed * dt_seconds
@@ -340,7 +447,18 @@ class BeiaHome(Home):
             elif w[pos] > w[tgt]:
                 w[pos] = max(w[pos] - step, w[tgt])
 
-        dt_min = dt_seconds / 60.0
+        if not w["running"]:
+            self._update_environment()
+            self._update_derived()
+            return
+
+        # Advance simulated clock by dt_seconds * speed (speed = sim min per real min).
+        dt_sim_seconds = dt_seconds * w["speed"]
+        self.sim_epoch += dt_sim_seconds
+        dt_min = dt_sim_seconds / 60.0
+
+        self._update_environment()
+
         vent = w["w2_pos"] / 100.0
         vent_p = w["w1_pos"] / 100.0
         occupied = self._garaj_occupied()
@@ -360,8 +478,8 @@ class BeiaHome(Home):
         # Garaj humidity: outdoor exchange + Blue Air dehumidifier
         w["h_in"] = _clamp(w["h_in"] + min(dt_min * (0.005 + 0.08 * vent), 1.0) * (w["h_out"] - w["h_in"]),
                            0.0, 100.0)
-        if w["dehum"]:
-            w["h_in"] = max(DEHUM_FLOOR, w["h_in"] - DEHUM_RATE * dt_min)
+        if w["dehum"] and w["h_in"] > w["dehum_target"]:
+            w["h_in"] = max(w["dehum_target"], w["h_in"] - DEHUM_RATE * dt_min)
 
         # Garaj CO2: 15 ppm per occupied minute, flushed toward 420 ppm
         gen = 15.0 * dt_min if occupied else 0.0
@@ -379,6 +497,8 @@ class BeiaHome(Home):
 
         self._solar(dt_min)
         self._effekta(dt_min)
+        if w["sa_online"]:
+            self._effekta_snapshot = self._compute_effekta_attributes()
 
     def _hvac(self, dt_min: float) -> None:
         w = self.world
@@ -411,10 +531,10 @@ class BeiaHome(Home):
 
     def _solar(self, dt_min: float) -> None:
         w = self.world
-        moment = self._sim_moment()
+        moment = self.sim_moment()
         doy = moment.timetuple().tm_yday
         local_hour = moment.hour + moment.minute / 60.0 + moment.second / 3600.0
-        offset = (moment.utcoffset().total_seconds() / 3600.0) if moment.utcoffset() else 2.0
+        offset = moment.utcoffset().total_seconds() / 3600.0
         w["sun_el"] = sun_elevation(doy, local_hour, offset)
         dc = SE_DC_ARRAY_WP * pv_fraction(w["sun_el"], w["cloud"])
         if w["sun_el"] <= -2.0:
@@ -479,6 +599,130 @@ class BeiaHome(Home):
         w["e_pv_energy"] += pv * hours / 1000.0
         w["e_load_energy"] += load * hours / 1000.0
         w["e_grid_in"] += grid * hours / 1000.0
+
+    def _compute_effekta_attributes(self) -> dict:
+        w = self.world
+        pv, batt, grid, load = w["e_pv"], w["e_batt"], w["e_grid"], w["effekta_load"]
+        pv_v = 280.0 + 20.0 * min(pv / EFFEKTA_PV_WP, 1.0) if pv > 5.0 else 0.0
+        bv = self._battery_voltage()
+        temp = 25.0 + 20.0 * (load + abs(batt)) / EFFEKTA_RATED_W
+        return {
+            "device_mode": w["e_mode"],
+            "pv_power": round(pv, 0),
+            "pv_voltage": round(pv_v, 1),
+            "pv_current": round(pv / pv_v if pv_v else 0.0, 1),
+            "battery_state_of_charge": round(w["soc"], 0),
+            "battery_voltage": round(bv, 2),
+            "battery_current": round(batt / bv, 1),
+            "battery_power": round(batt, 0),
+            "load_power": round(load, 0),
+            "load_percentage": round(100.0 * load / EFFEKTA_RATED_W, 0),
+            "grid_power": round(grid, 0),
+            "grid_voltage": 230.0,
+            "grid_frequency": 50.0,
+            "ac_output_voltage": 230.0,
+            "ac_output_frequency": 50.0,
+            "temperature": round(temp, 1),
+            "pv_energy": round(w["e_pv_energy"], 3),
+            "load_energy": round(w["e_load_energy"], 3),
+            "grid_energy_in": round(w["e_grid_in"], 3),
+            "output_source_priority": w["out_prio"],
+            "charger_source_priority": w["chg_prio"],
+        }
+
+    def sim_state(self) -> dict:
+        """Full simulator control state and test oracles (the 22nd 'BEIA Lab Simulator' device)."""
+        w = self.world
+        moment = self.sim_moment()
+        clock_h = round(moment.hour + moment.minute / 60.0 + moment.second / 3600.0, 2)
+        return {
+            "speed": round(w["speed"], 2),
+            "running": bool(w["running"]),
+            "auto_weather": bool(w["auto_weather"]),
+            "manual_overrides": sorted(key for key, spec in SIM_NUMBERS.items() if spec[0] in self.manual_overrides),
+            "clock_hour": clock_h,
+            "sim_time": moment.isoformat(timespec="seconds"),
+            "sun_elevation": round(w["sun_el"], 1),
+            "cloud_cover": round(w["cloud"], 1),
+            "outdoor_temperature": round(w["t_out"], 1),
+            "outdoor_humidity": round(w["h_out"], 1),
+            "outdoor_pm25": round(w["pm25_out"], 1),
+            "pressure": round(w["pressure"], 1),
+            "illuminance": round(w["illuminance"], 0),
+            "hotspot1": round(w["hotspot1"], 1),
+            "hotspot2": round(w["hotspot2"], 1),
+            "plug_load": round(w["plug_load"], 0),
+            "base_load": round(w["base_load"], 0),
+            "effekta_load": round(w["effekta_load"], 0),
+            "occupancy": bool(w["occupancy"]),
+            "netatmo_online": bool(w["netatmo_online"]),
+            "ccu3_online": bool(w["ccu3_online"]),
+            "ccu3_alarm": bool(w["ccu3_alarm"]),
+            "ccu3_service": bool(w["ccu3_service"]),
+            "sa_online": bool(w["sa_online"]),
+            **{f"flood{n}": bool(w[f"flood{n}"]) for n in FLOOD_SENSORS},
+            "lg_hvac_running": bool(w["lg_active"]),
+            "lg_hvac_state": self._lg_state_text(),
+        }
+
+    def apply_sim_controls(self, updates: dict) -> dict:
+        """Apply simulator control updates (accepts short keys or HA entity IDs like number.sim_*)."""
+        if not isinstance(updates, dict):
+            raise ValueError("Simulator update payload must be a JSON object")
+
+        normalized = {}
+        for raw_key, value in updates.items():
+            key = str(raw_key).strip()
+            for prefix in ("number.sim_", "switch.sim_", "text.sim_", "button.sim_"):
+                if key.startswith(prefix):
+                    key = key[len(prefix):]
+                    break
+            if key == "inject_rf":
+                key = "inject_rf_code"
+            normalized[key] = value
+
+        allowed = set(SIM_NUMBERS) | set(SIM_SWITCHES) | {"inject_rf_code", "reset"}
+        unknown = set(normalized) - allowed
+        if unknown:
+            raise ValueError(f"Unknown simulator control(s): {sorted(unknown)}")
+
+        # Validate everything before changing anything: a rejected request has no effect.
+        numbers = {key: number(normalized[key], lo, hi, key)
+                   for key, (_, lo, hi, _) in SIM_NUMBERS.items() if key in normalized}
+        switches = {key: _require_bool(normalized[key], key) for key in SIM_SWITCHES if key in normalized}
+        reset = "reset" in normalized and _require_bool(normalized["reset"], "reset")
+        rf_code = (_require_string(normalized["inject_rf_code"], "inject_rf_code")
+                   if "inject_rf_code" in normalized else None)
+
+        if reset:
+            self.world = default_world()
+            self.sim_epoch = self._base_epoch
+            self.manual_overrides.clear()
+            self._update_environment()
+            self._update_derived()
+            return self.sim_state()
+
+        for key, flag in switches.items():
+            self.world[SIM_SWITCHES[key]] = flag
+        if switches.get("auto_weather"):
+            self.manual_overrides.clear()
+
+        for key, val in numbers.items():
+            world_key, _, _, overridable = SIM_NUMBERS[key]
+            if key == "clock_hour":
+                midnight = self.sim_moment().replace(hour=0, minute=0, second=0, microsecond=0, tzinfo=None)
+                self.sim_epoch = site_epoch(midnight + timedelta(hours=val))
+            else:
+                self.world[world_key] = val
+                if overridable:
+                    self.manual_overrides.add(world_key)
+
+        if rf_code is not None:
+            self.world["rf_last_rx"] = rf_code
+
+        self._update_environment()
+        self._update_derived()
+        return self.sim_state()
 
     def _apply_lg_ir(self, code: str) -> None:
         w = self.world
@@ -621,7 +865,6 @@ class BeiaHome(Home):
 
     def device_attributes(self, device_id: str) -> dict:
         w = self.world
-        occupied = self._garaj_occupied()
         onoff = lambda flag: "on" if flag else "off"
 
         if device_id == "blue_air_garage":
@@ -641,6 +884,7 @@ class BeiaHome(Home):
                 "climate_current_temperature": round(w["t_in"], 1),
                 "climate_fan_mode": fan_mode,
                 "climate_hvac_action": self._lg_hvac_action(),
+                "running": onoff(w["lg_watts"] > 30.0),
             }
         if device_id == "actuator_geam_2":
             return {
@@ -659,6 +903,7 @@ class BeiaHome(Home):
                 "open_close_tick": 1,
             }
         if device_id == "weather_station_70_ee_50_2e_da_88":
+            occupied = self._garaj_occupied()
             vent = w["w2_pos"] / 100.0
             noise = (32.0 + (12.0 if w["tv"] else 0.0) + (8.0 if occupied else 0.0) + 10.0 * vent
                      + self._fan_effective_pct() * 0.12 + (6.0 if w["lg_watts"] > 30.0 else 0.0)
@@ -673,7 +918,7 @@ class BeiaHome(Home):
             }
         if device_id == "optix_lg":
             return {
-                "motion": onoff(occupied),
+                "motion": onoff(self._garaj_occupied()),
                 "illuminance": round(w["illuminance"], 0),
                 "temperature": round(w["t_in"], 1),
             }
@@ -725,44 +970,35 @@ class BeiaHome(Home):
                 "energy": round(w["hm_energy"], 4),
             }
         if device_id == "solarassistant_effekta":
-            pv, batt, grid, load = w["e_pv"], w["e_batt"], w["e_grid"], w["effekta_load"]
-            pv_v = 280.0 + 20.0 * min(pv / EFFEKTA_PV_WP, 1.0) if pv > 5.0 else 0.0
-            bv = self._battery_voltage()
-            temp = 25.0 + 20.0 * (load + abs(batt)) / EFFEKTA_RATED_W
-            return {
-                "device_mode": w["e_mode"],
-                "pv_power": round(pv, 0),
-                "pv_voltage": round(pv_v, 1),
-                "pv_current": round(pv / pv_v if pv_v else 0.0, 1),
-                "battery_state_of_charge": round(w["soc"], 0),
-                "battery_voltage": round(bv, 2),
-                "battery_current": round(batt / bv, 1),
-                "battery_power": round(batt, 0),
-                "load_power": round(load, 0),
-                "load_percentage": round(100.0 * load / EFFEKTA_RATED_W, 0),
-                "grid_power": round(grid, 0),
-                "grid_voltage": 230.0,
-                "grid_frequency": 50.0,
-                "ac_output_voltage": 230.0,
-                "ac_output_frequency": 50.0,
-                "temperature": round(temp, 1),
-                "pv_energy": round(w["e_pv_energy"], 3),
-                "load_energy": round(w["e_load_energy"], 3),
-                "grid_energy_in": round(w["e_grid_in"], 3),
-                "output_source_priority": w["out_prio"],
-                "charger_source_priority": w["chg_prio"],
-            }
+            if not w["sa_online"] and self._effekta_snapshot is not None:
+                return deepcopy(self._effekta_snapshot)
+            return self._compute_effekta_attributes()
         if device_id == "solaredge_i4":
             ac, dc = w["se_ac"], w["se_dc"]
             producing = w["se_status"] in ("Producing", "Throttled", "Starting")
             v_ln = 230.0 + 2.0 * ac / SE_AC_MAX_W
             i_ph = ac / 3.0 / v_ln
             dc_v = SE_DC_V if producing else 0.0
+            var = 0.02 * ac
+            va = math.hypot(ac, var)
+            pf = 100.0 if ac == 0.0 else 100.0 * ac / va
             temp = w["t_out"] + (8.0 + 22.0 * ac / SE_AC_MAX_W if producing else 0.0)
             return {
                 "ac_power": round(ac, 0),
                 "ac_current": round(i_ph * 3.0, 2),
+                "ac_current_a": round(i_ph, 2),
+                "ac_current_b": round(i_ph, 2),
+                "ac_current_c": round(i_ph, 2),
+                "ac_voltage_an": round(v_ln, 1),
+                "ac_voltage_bn": round(v_ln, 1),
+                "ac_voltage_cn": round(v_ln, 1),
+                "ac_voltage_ab": round(v_ln * math.sqrt(3.0), 1),
+                "ac_voltage_bc": round(v_ln * math.sqrt(3.0), 1),
+                "ac_voltage_ca": round(v_ln * math.sqrt(3.0), 1),
                 "ac_frequency": 50.0,
+                "ac_va": round(va, 0),
+                "ac_var": round(var, 0),
+                "ac_pf": round(pf, 1),
                 "ac_energy_kwh": round(w["se_energy"], 3),
                 "dc_voltage": round(dc_v, 1),
                 "dc_current": round(dc / dc_v if dc_v else 0.0, 2),
@@ -771,8 +1007,20 @@ class BeiaHome(Home):
                 "status": w["se_status"],
             }
         if device_id == "solaredge_i4_m1":
+            mw = w["meter_w"]
+            v_m = 230.0 + 1.5 * mw / SE_AC_MAX_W
+            i_m = abs(mw) / 3.0 / v_m
             return {
-                "ac_power": round(w["meter_w"], 0),
+                "ac_power": round(mw, 0),
+                "ac_power_a": round(mw / 3.0, 0),
+                "ac_power_b": round(mw / 3.0, 0),
+                "ac_power_c": round(mw / 3.0, 0),
+                "ac_current_a": round(i_m, 2),
+                "ac_current_b": round(i_m, 2),
+                "ac_current_c": round(i_m, 2),
+                "ac_voltage_an": round(v_m, 1),
+                "ac_voltage_bn": round(v_m, 1),
+                "ac_voltage_cn": round(v_m, 1),
                 "ac_frequency": 50.0,
                 "imported_kwh": round(w["m_import"], 3),
                 "exported_kwh": round(w["m_export"], 3),
@@ -970,6 +1218,9 @@ class BeiaHome(Home):
 
     def _get_home_state(self):
         result = super()._get_home_state()
+        moment = self.sim_moment()
+        result.data["current_time"] = moment.strftime("%Y-%m-%d %H:%M:%S")
+        result.data["simulator"] = self.sim_state()
         for room in result.data["rooms"].values():
             room["exact_devices"] = True
             for entry in room["devices"]:

@@ -15,14 +15,17 @@ BEIA_UNITS = {
     "fan_percentage": "%", "current_position": "%", "target_position": "%",
     "battery_state_of_charge": "%", "load_percentage": "%", "co2": "ppm",
     "pm25": "μg/m³", "pressure": "mbar", "noise": "dB", "illuminance": "lx",
-    "power": "W", "ac_power": "W", "dc_power": "W", "pv_power": "W",
-    "battery_power": "W", "load_power": "W", "grid_power": "W",
+    "power": "W", "ac_power": "W", "ac_power_a": "W", "ac_power_b": "W", "ac_power_c": "W",
+    "dc_power": "W", "pv_power": "W", "battery_power": "W", "load_power": "W", "grid_power": "W",
     "energy": "kWh", "ac_energy_kwh": "kWh", "imported_kwh": "kWh", "exported_kwh": "kWh",
     "pv_energy": "kWh", "load_energy": "kWh", "grid_energy_in": "kWh",
-    "dc_voltage": "V", "pv_voltage": "V", "battery_voltage": "V",
-    "grid_voltage": "V", "ac_output_voltage": "V",
-    "ac_current": "A", "dc_current": "A", "pv_current": "A", "battery_current": "A",
+    "dc_voltage": "V", "pv_voltage": "V", "battery_voltage": "V", "grid_voltage": "V", "ac_output_voltage": "V",
+    "ac_voltage_an": "V", "ac_voltage_bn": "V", "ac_voltage_cn": "V",
+    "ac_voltage_ab": "V", "ac_voltage_bc": "V", "ac_voltage_ca": "V",
+    "ac_current": "A", "ac_current_a": "A", "ac_current_b": "A", "ac_current_c": "A",
+    "dc_current": "A", "pv_current": "A", "battery_current": "A",
     "ac_frequency": "Hz", "grid_frequency": "Hz", "ac_output_frequency": "Hz",
+    "ac_pf": "%",
 }
 
 HOME = Namespace("http://example.org/homeont/")

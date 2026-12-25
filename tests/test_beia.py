@@ -1,5 +1,6 @@
 """End-to-end tests for the built-in BEIA Living Lab scenario."""
 from datetime import datetime
+import time
 
 import pytest
 from fastapi.testclient import TestClient
@@ -186,12 +187,15 @@ def test_beia_actions_and_coupled_physics(beia):
     assert client.get("/workspaces/garaj/artifacts/blue_air_garage/properties/pm25").json() < pm25_before
 
     # Closing the window and enabling the dehumidifier lowers garage humidity.
+    assert client.post("/api/beia/sim", json={"outdoor_humidity": 50}).status_code == 200
     assert client.post("/workspaces/garaj/artifacts/actuator_geam_2/actions/cover_close_cover", json={}).status_code == 200
+    assert client.post("/workspaces/garaj/artifacts/blue_air_garage/actions/dehumidifier_set_humidity",
+                       json={"humidity": 35}).status_code == 200
     assert client.post("/workspaces/garaj/artifacts/blue_air_garage/actions/dehumidifier_turn_on", json={}).status_code == 200
     home.stop_simulation()
     home._fast_forward_to(home.current_tick + 250)  # finish closing window
     humidity_closed = home.world["h_in"]
-    home._fast_forward_to(home.current_tick + 600)  # +60 simulated seconds with window closed
+    home._fast_forward_to(home.current_tick + 600)  # +60 real seconds (= 10 sim min at 10x) with window closed
     home.start_simulation()
     assert client.get("/workspaces/garaj/artifacts/actuator_geam_2/properties/cover").json() == "closed"
     assert client.get("/workspaces/garaj/artifacts/weather_station_70_ee_50_2e_da_88/properties/humidity").json() < humidity_closed
@@ -210,6 +214,55 @@ def test_beia_actions_and_coupled_physics(beia):
                        json={"percentage": 150}).status_code == 422
     assert client.post("/workspaces/garaj/artifacts/lg_garaj_hvac/actions/climate_set_hvac_mode",
                        json={"hvac_mode": "invalid"}).status_code == 422
+
+
+@pytest.mark.parametrize("target,expected", [(30, 30), (40, 40), (50, 45), (80, 45)])
+def test_beia_dehumidifier_respects_target(beia, target, expected):
+    from backend.beia_lab import BeiaHome
+
+    home = BeiaHome(lambda: {})
+    home.apply_sim_controls({"speed": 60, "outdoor_humidity": 45})
+    home.apply_device_action("blue_air_garage", "dehumidifier_set_humidity", {"humidity": target})
+    home.apply_device_action("blue_air_garage", "dehumidifier_turn_on", {})
+    for _ in range(60):
+        home.step_physics(1.0)
+    assert home.world["h_in"] == pytest.approx(expected)
+
+    # Raising the setpoint must allow natural humidity exchange to resume.
+    home.apply_device_action("blue_air_garage", "dehumidifier_set_humidity", {"humidity": 80})
+    home.apply_sim_controls({"outdoor_humidity": 90})
+    home.step_physics(1.0)
+    assert expected < home.world["h_in"] < expected + 1
+
+
+def test_beia_presence_expires_without_polling(beia):
+    _, runtime = beia
+    home = runtime.home
+    home.stop_simulation()
+    now = 100.0
+    runtime._clock = lambda: now
+    runtime.update_presence("alice", "garaj", runtime.revision)
+    now += 1
+    runtime.update_presence("bob", "garaj", runtime.revision)
+
+    # Alice's lease expires first. No snapshots or presence reports during these ticks.
+    now += runtime.PRESENCE_LEASE_SECONDS - 1
+    initial = home.world["co2"]
+    home.step_physics(1.0)
+    occupied = home.world["co2"]
+    assert occupied > initial
+    assert home.device_attributes("optix_lg")["motion"] == "on"
+
+    now += 1
+    home.step_physics(1.0)
+    assert home.world["co2"] < occupied
+    assert home.device_attributes("optix_lg")["motion"] == "off"
+
+    home.apply_sim_controls({"occupancy": True})
+    before = home.world["co2"]
+    home.step_physics(1.0)
+    assert home.world["co2"] > before
+    assert home.device_attributes("optix_lg")["motion"] == "on"
 
 
 def test_switching_between_beia_and_lab308_resets_scenario_semantics(beia):
@@ -232,3 +285,156 @@ def test_beia_yaml_loads_as_external_hasp_profile(tmp_path):
         assert workspaces == {"peroni_22", "garaj", "telemetrie", "invertoare", "solaredge"}
         assert c.get("/_clock").json()["entity_id"] == "sensor.sim_time"
 
+
+def test_beia_time_evolving_diurnal_physics_and_sim_controls(beia):
+    client, runtime = beia
+    home = runtime.home
+
+    # 1. Inspect initial simulator state & oracles at noon.
+    sim = client.get("/api/beia/sim").json()
+    assert sim["running"] is True and sim["auto_weather"] is True
+    assert sim["sun_elevation"] > 30.0
+    noon_lux = client.get("/workspaces/garaj/artifacts/optix_lg/properties/illuminance").json()
+    noon_ac = client.get("/workspaces/solaredge/artifacts/solaredge_i4/properties/ac_power").json()
+    assert noon_lux > 200 and noon_ac > 1500
+
+    # 2. Jump clock to night (23:00): sun below horizon, SolarEdge sleeps, grid imports, lux drops.
+    night = client.post("/api/beia/sim", json={"number.sim_clock_hour": 23.0}).json()
+    assert night["sun_elevation"] < -2.0
+    assert client.get("/workspaces/solaredge/artifacts/solaredge_i4/properties/status").json() == "Sleeping"
+    assert client.get("/workspaces/solaredge/artifacts/solaredge_i4/properties/ac_power").json() == 0
+    assert client.get("/workspaces/solaredge/artifacts/solaredge_i4_m1/properties/ac_power").json() < 0
+    assert client.get("/workspaces/garaj/artifacts/optix_lg/properties/illuminance").json() < noon_lux
+
+    # 3. Accelerated clock (60x) rolls across midnight and evolves diurnal weather/indoor values.
+    assert client.post("/api/beia/sim", json={"speed": 60.0}).status_code == 200
+    t0 = datetime.fromisoformat(client.get("/_clock").json()["iso"])
+    home.stop_simulation()
+    # 120 real seconds at 60x = 120 simulated minutes (2 hours -> 01:00 next day).
+    home._fast_forward_to(home.current_tick + 1200)
+    home.start_simulation()
+    t1 = datetime.fromisoformat(client.get("/_clock").json()["iso"])
+    assert (t1 - t0).total_seconds() == pytest.approx(7200.0, abs=15.0)
+    assert t1.date() > t0.date()
+
+    # 4. Pausing freezes simulated time and physics.
+    assert client.post("/api/beia/sim", json={"running": False}).status_code == 200
+    frozen_time = client.get("/_clock").json()["iso"]
+    home.stop_simulation()
+    home._fast_forward_to(home.current_tick + 100)
+    home.start_simulation()
+    assert client.get("/_clock").json()["iso"] == frozen_time
+
+    # 5. HA-style stimulus controls: manual outdoor overrides, flood sensor, RF injection, SA offline freeze.
+    assert client.post("/api/beia/sim", json={
+        "running": True,
+        "number.sim_outdoor_temperature": 40.0,
+        "number.sim_outdoor_pm25": 120.0,
+        "switch.sim_flood1": True,
+        "text.sim_inject_rf_code": "RF_TEST_99",
+        "switch.sim_sa_online": False,
+    }).status_code == 200
+    assert client.get("/workspaces/peroni_22/artifacts/flood_sensor_1/properties/flood").json() == "on"
+    assert client.get("/workspaces/garaj/artifacts/rfbridge433/properties/last_code_received").json() == "RF_TEST_99"
+    effekta_frozen_soc = client.get("/workspaces/invertoare/artifacts/solarassistant_effekta/properties/battery_state_of_charge").json()
+
+    assert client.post("/workspaces/garaj/artifacts/actuator_geam_2/actions/cover_open_cover", json={}).status_code == 200
+    t_before = client.get("/workspaces/garaj/artifacts/weather_station_70_ee_50_2e_da_88/properties/temperature").json()
+    home.stop_simulation()
+    home._fast_forward_to(home.current_tick + 300)
+    home.start_simulation()
+    assert client.get("/workspaces/garaj/artifacts/weather_station_70_ee_50_2e_da_88/properties/temperature").json() > t_before
+    # Effekta telemetry stayed frozen while sa_online was False.
+    assert client.get("/workspaces/invertoare/artifacts/solarassistant_effekta/properties/battery_state_of_charge").json() == effekta_frozen_soc
+    # Manual outdoor temperature override was preserved even while auto_weather remained enabled.
+    assert client.get("/api/beia/sim").json()["outdoor_temperature"] == 40.0
+
+    # 6. Validation errors & reset, plus 404 when switching away from BEIA.
+    assert client.post("/api/beia/sim", json={"unknown_control": 1}).status_code == 422
+    assert client.post("/api/beia/sim", json={"speed": 9999}).status_code == 422
+    reset_sim = client.post("/api/beia/sim", json={"reset": True}).json()
+    assert reset_sim["manual_overrides"] == [] and reset_sim["flood1"] is False
+    assert client.post("/api/scenarios/load", json={"scenario_id": "lab308"}).status_code == 200
+    assert client.get("/api/beia/sim").status_code == 404
+
+
+OUTDOOR_STEP_LIMITS = {
+    # Largest plausible change per simulated minute.
+    "cloud": 0.3, "t_out": 0.08, "h_out": 0.25, "pm25_out": 0.3, "pressure": 0.05,
+    "base_load": 10.0, "effekta_load": 4.0, "illuminance": 25.0, "sun_el": 0.3,
+}
+
+
+@pytest.mark.parametrize("start, days", [
+    ("2026-09-24 12:00:00", 2),   # default scenario start, two midnights
+    ("2026-12-31 00:00:00", 2),   # New Year
+    ("2027-03-27 12:00:00", 1),   # spring DST change
+    ("2026-10-24 12:00:00", 1),   # autumn DST change
+])
+def test_beia_environment_has_no_jumps(beia, start, days):
+    from backend.beia_lab import BeiaHome
+
+    home = BeiaHome(lambda: {}, base_time=start)
+    home.apply_sim_controls({"speed": 60})
+    previous = dict(home.world)
+    for _ in range(days * 1440):
+        home.step_physics(1.0)  # one simulated minute
+        world = home.world
+        for key, limit in OUTDOOR_STEP_LIMITS.items():
+            step = abs(world[key] - previous[key])
+            assert step <= limit, f"{key} jumped by {step:.3f} at {home.sim_moment()}"
+        previous = dict(world)
+
+
+def test_beia_light_is_monotonic_through_dawn_and_dusk(beia):
+    from backend.beia_lab import BeiaHome
+
+    home = BeiaHome(lambda: {})
+    home.apply_sim_controls({"speed": 60, "cloud_cover": 20})
+    for start, sign in ((6.0, 1), (18.0, -1)):
+        home.apply_sim_controls({"clock_hour": start})
+        readings = [home.world["illuminance"]]
+        for _ in range(120):
+            home.step_physics(1.0)
+            readings.append(home.world["illuminance"])
+        assert all(sign * (b - a) >= 0 for a, b in zip(readings, readings[1:]))
+        assert abs(readings[-1] - readings[0]) > 50
+
+
+def test_beia_seasons(beia):
+    from backend.beia_lab import BeiaHome
+
+    january, july = (BeiaHome(lambda: {}, base_time=f"2027-{month}-15 15:00:00").world for month in ("01", "07"))
+    assert january["t_out"] < 8 and 28 < july["t_out"] < 38
+    assert january["h_out"] > july["h_out"]
+
+
+@pytest.mark.skipif(not hasattr(time, "tzset"), reason="needs POSIX time zones")
+@pytest.mark.parametrize("zone", ["UTC", "America/Los_Angeles", "Asia/Tokyo"])
+def test_beia_clock_ignores_host_time_zone(tmp_path, monkeypatch, zone):
+    monkeypatch.setenv("TZ", zone)
+    time.tzset()
+    try:
+        runtime = Runtime(scenario_dir=tmp_path)
+        with TestClient(create_app(runtime, hasp_variant="latest")) as client:
+            assert client.post("/api/scenarios/load", json={"scenario_id": "beia"}).status_code == 200
+            assert client.get("/_clock").json()["iso"].startswith("2026-09-24T12:0")
+            assert client.get("/_clock").json()["iso"].endswith("+03:00")
+            assert client.get("/api/beia/sim").json()["sun_elevation"] == pytest.approx(43.0, abs=0.5)
+            winter = runtime.home
+            winter.sim_epoch += 90 * 86400
+            assert client.post("/api/beia/sim", json={"clock_hour": 9}).json()["sim_time"].endswith("+02:00")
+    finally:
+        monkeypatch.undo()
+        time.tzset()
+
+
+def test_beia_rejected_controls_change_nothing_and_reset_is_boolean(beia):
+    client, _ = beia
+    post = lambda payload: client.post("/api/beia/sim", json=payload)
+    assert post({"speed": 60, "flood1": True, "outdoor_temperature": 30}).json()["manual_overrides"] == ["outdoor_temperature"]
+    for bad in ({"speed": 99, "cloud_cover": 999}, {"flood1": False, "inject_rf_code": ""}, {"reset": "maybe"}):
+        assert post(bad).status_code == 422
+    kept = post({"reset": "off"}).json()
+    assert kept["speed"] == 60 and kept["flood1"] is True and kept["manual_overrides"] == ["outdoor_temperature"]
+    assert post({"reset": "on"}).json()["flood1"] is False

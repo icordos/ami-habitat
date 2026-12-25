@@ -133,7 +133,11 @@ def create_app(runtime=None, *, graph_snapshot_dir=None, hasp_variant=None, hasp
             raise HTTPException(404, {"error": "clock_unavailable", "entity_id": clock_entity})
         if clock_entity == "" or not state["rooms"]:
             raise HTTPException(404, {"error": "no_clock"})
-        moment = datetime.fromisoformat(state["current_time"]).astimezone()
+        # BEIA's clock carries the site's own UTC offset; other scenarios use the host's.
+        site_time = state.get("simulator", {}).get("sim_time")
+        moment = datetime.fromisoformat(site_time or state["current_time"])
+        if not site_time:
+            moment = moment.astimezone()
         return {"now": moment.strftime("%Y-%m-%d %H:%M:%S"), "iso": moment.isoformat(),
                 "entity_id": "sensor.sim_time"}
 
@@ -154,6 +158,25 @@ def create_app(runtime=None, *, graph_snapshot_dir=None, hasp_variant=None, hasp
     @app.get("/api/state")
     def state():
         return snapshot()
+
+    @app.get("/api/beia/sim")
+    def get_beia_sim():
+        try:
+            return app.state.runtime.get_beia_sim()
+        except KeyError as exc:
+            raise HTTPException(404, str(exc)) from exc
+
+    @app.post("/api/beia/sim")
+    async def update_beia_sim(request: Request):
+        payload = await json_object(request)
+        try:
+            result = await run_in_threadpool(app.state.runtime.update_beia_sim, payload)
+            await hub.capture()
+            return result
+        except KeyError as exc:
+            raise HTTPException(404, str(exc)) from exc
+        except ScenarioError as exc:
+            raise HTTPException(422, str(exc)) from exc
 
     @app.post("/api/character/presence")
     async def update_presence(body: PresenceRequest):

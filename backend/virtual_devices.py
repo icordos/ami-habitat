@@ -3,21 +3,13 @@
 Optional scenario sensor models connect imported readings to actuator state.
 """
 from copy import deepcopy
-from datetime import datetime
 import math
 
-from src.simulator.domain.home import Home
 from src.simulator.domain.devices.base import Device
 from src.simulator.domain.clusters.basic_information import BasicInformationCluster
 from src.simulator.domain.result import Result, ErrorCode
 
-
-def number(value, low, high, name, *, integer=False):
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
-        raise ValueError(f"{name} must be a finite number")
-    if not low <= value <= high or (integer and int(value) != value):
-        raise ValueError(f"{name} must be {'an integer ' if integer else ''}between {low} and {high}")
-    return int(value) if integer else float(value)
+from .environment import OUTDOOR_DAYLIGHT_MAX, ROOM_TEMPERATURE_COUPLING, EnvironmentHome, number
 
 
 class VirtualDevice(Device):
@@ -90,8 +82,7 @@ class VirtualDevice(Device):
     def get_all_attributes(self):
         attrs = deepcopy(self.values)
         if self.sensor_class == "timestamp":
-            # Home stores its virtual epoch in local time; include the UTC offset.
-            attrs["state"] = datetime.fromtimestamp(self.home.virtual_epoch_seconds + self.home.get_virtual_now_seconds()).astimezone().isoformat(timespec="seconds")
+            attrs["state"] = self.home.sim_moment().isoformat(timespec="seconds")
         if self.is_counter:
             attrs["state"] = self.home.people_provider().get("lab308", {}).get("people_count", 0)
         if self.device_id in self.home.sensor_models:
@@ -132,7 +123,7 @@ class VirtualDevice(Device):
             return Result.fail(ErrorCode.VALIDATION_ERROR, str(exc))
 
 
-class VirtualHome(Home):
+class VirtualHome(EnvironmentHome):
     def __init__(self, definition, people_provider, *, sensor_models=None, **kwargs):
         super().__init__(enable_aggregators=False, **kwargs)
         self.people_provider = people_provider
@@ -176,6 +167,22 @@ class VirtualHome(Home):
                 device(light_id, "light")
                 number(maximum, 0, 1e9, "maximum lamp illuminance")
         return deepcopy(models)
+
+    def _apply_environment(self):
+        """Daylight and temperature sensors follow outdoors from their configured readings.
+
+        Sensors with an illuminance model derive their value from the daylight sensor.
+        """
+        for device_id, (_, device) in self.devices_by_id.items():
+            if device.platform != "sensor" or device_id in self.sensor_models:
+                continue
+            initial = device.config.get("initial_value")
+            if device.sensor_class == "illuminance":
+                lux = self.follow_daylight(initial, OUTDOOR_DAYLIGHT_MAX)
+                # Three-digit sensor resolution: 10 lx steps in daylight, 1 lx when dim.
+                device.values["state"] = int(round(lux, -1 if lux >= 1000 else 0))
+            elif device.sensor_class == "temperature":
+                device.values["state"] = round(initial + ROOM_TEMPERATURE_COUPLING * self.outdoor_change("t_out"), 1)
 
     def illuminance(self, sensor_id):
         """Evaluate on the simulation queue, using actual (not target) positions."""

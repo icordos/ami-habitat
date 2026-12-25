@@ -41,6 +41,11 @@ def application_directory():
 
 
 def default_config():
+    # Packaged releases each ship a fresh portable config, so one shared file in the
+    # user's data directory takes precedence and survives upgrades.
+    shared = user_data_directory() / "ami-habitat.json"
+    if getattr(sys, "frozen", False) and shared.is_file():
+        return shared
     directory = application_directory()
     local = directory / "ami-habitat.json"
     legacy = directory / "realhome.json"
@@ -80,8 +85,10 @@ def user_data_directory():
     return Path(os.getenv("XDG_STATE_HOME", Path.home() / ".local/state")) / "ami-habitat"
 
 
-def child_environment(port):
+def child_environment(port, config=None):
     env = os.environ.copy()
+    if config is not None:
+        env["AMI_HABITAT_CONFIG"] = str(Path(config).expanduser().resolve())
     env["AMI_HABITAT_API_URL"] = f"http://127.0.0.1:{port}"
     env["REALHOME_API_URL"] = env["AMI_HABITAT_API_URL"]
     # An independently built Godot must not load PyInstaller's Python libraries.
@@ -181,10 +188,10 @@ def run(config, *, godot=None, smoke=False, data_dir=None):
             if time.monotonic() > deadline:
                 raise RuntimeError(f"HASP startup timed out; see {log_path}")
             time.sleep(0.05)
-        logging.info("AmI-Habitat %s ready at http://127.0.0.1:%s/; configured SimuHome=%s; active core=%s",
-                     version(), settings.port, simulator, runtime.simulator_root)
+        logging.info("AmI-Habitat %s ready at http://127.0.0.1:%s/; config=%s; configured SimuHome=%s; active core=%s",
+                     version(), settings.port, config, simulator, runtime.simulator_root)
         with (data_dir / "godot.log").open("w", encoding="utf-8") as output:
-            child = start_frontend(command, child_environment(settings.port), output)
+            child = start_frontend(command, child_environment(settings.port, config), output)
             deadline = time.monotonic() + 60 if smoke else float("inf")
             while child.poll() is None:
                 if interrupted.is_set():

@@ -2,13 +2,17 @@
 
 **Lab 308** loads by default. `backend/scenarios.py` keeps the settings from the reference `lab308.yaml` in memory. Its seven entries become seven SimuHome device extensions, retaining their IDs, platform settings, sensor names/classes/units and initial values. No humidity, PM10, generic environment or extra presence artifacts are added to this scenario. See [the complete mapping](lab308-mapping.md).
 
+## Time and weather
+
+The **Environment** panel sets the time of day, speed and outdoor conditions of any scenario. Click its heading to collapse it, or hide it with the chart button in the toolbar. See [the environment model](ENVIRONMENT.md).
+
 ## Devices and controls
 
 Select the color light for on/off, brightness (0–255), and color controls. Select the blinds for open/close/stop and a target opening. Full travel takes 30 simulation seconds, with position updates every second. Internal/external light sensors start at 250/5000 lx, temperature at 22°C, and the people counter at zero. The people counter tracks the character; the clock follows SimuHome's virtual time. The indoor light sensor responds to lamp brightness and actual blind motion using the scenario's configurable [sensor model](lab308-mapping.md). Godot and HASP read the same simulated value.
 
 The scenario picker lists **Lab 308 (built-in)** first, followed by episodes discovered dynamically from `SCENARIO_DIR`. Choose any scenario and click **Load home**. The house is generated with connected rooms, a central hallway, cutaway walls/windows, wood or tile flooring, room-specific furniture, and a landscaped garden. Click an appliance in the scene or select it in the sidebar to inspect its live state. The sidebar shows live readings, units, and device states. Enable **Device attributes** for the original simulator values.
 
-Use the moon or sun button beside the clock to switch between daylight and evening. This is a visual preference. The simulation clock, sensor readings and device states are independent of this switch. The lamp follows its simulated color and brightness, and opening Lab 308’s blinds admits more light in the daylight view. The focus button resets the camera. **Controls** opens a shortcut guide.
+Use the moon or sun button beside the clock to switch between daylight and evening. The scene follows the simulated sun until you use this switch; switching back, or pressing Reset, follows it again. This is a visual preference. The simulation clock, sensor readings and device states are independent of this switch. The lamp follows its simulated color and brightness, and opening Lab 308’s blinds admits more light in the daylight view. The focus button resets the camera. **Controls** opens a shortcut guide.
 
 ![Lab 308 in the evening](lab308-evening.png)
 

@@ -4,6 +4,8 @@ Unzip the release and keep `ami-habitat.json` beside `AmI-Habitat.exe` (Windows)
 
 The launcher also recognizes `realhome.json` from older versions if `ami-habitat.json` is absent. To reuse an existing configuration, copy it over the new `ami-habitat.json` or pass its path with `--config`.
 
+To configure all current and future releases once, save `ami-habitat.json` in the AmI-Habitat data directory listed under [logs](#logs-and-shared-configuration). When it exists, packaged apps use it instead of the file beside them; use an absolute `simuhome_dir` there. `--config` overrides both. Releases up to 0.1.15 do not read the shared file.
+
 The default configuration looks for a SimuHome folder next to the unpacked release directory.
 
 ```json
@@ -17,7 +19,7 @@ The default configuration looks for a SimuHome folder next to the unpacked relea
 
 Optional `hasp_variant` selects `latest` (default), `release-1.0`, or `legacy`. Optional `hasp_profile` points to a YAML deployment profile, relative to this JSON file or absolute. The profile's area filter must match the loaded scenario's room IDs. AmI-Habitat uses its JSON port and local simulator for every variant. Check `GET /api/health` for the active format and `GET /_clock` for simulation time.
 
-The release contains its Python runtime, HASP server, Godot runtime, frontend resources, and a fallback SimuHome core inside one executable. A valid configured directory supplies the actual simulator code and scenarios. If the directory is missing or does not contain the simulator core, the app starts with the bundled core and Lab308 remains fully usable. No external benchmark episodes are bundled; additional scenarios appear when their configured directory is available. You do not need to install Python, Godot, Home Assistant, or SimuHome to run a release. If a different external SimuHome revision introduces third-party dependencies, rebuild with that checkout so its dependencies are included.
+The release contains its Python runtime, HASP server, Godot runtime, frontend resources, and a fallback SimuHome core inside one executable. A valid configured directory supplies the actual simulator code and scenarios. If the directory is missing or does not contain the simulator core, the app starts with the bundled core and Lab308 remains fully usable; a notice in the app shows the missing path and which configuration file to edit. No external benchmark episodes are bundled; additional scenarios appear when their configured directory is available. You do not need to install Python, Godot, Home Assistant, or SimuHome to run a release. If a different external SimuHome revision introduces third-party dependencies, rebuild with that checkout so its dependencies are included.
 
 Double-click the executable or app. It starts a local HASP server, waits for successful startup, and opens the 3D frontend. The frontend receives the configured port automatically. Closing the Godot window stops the server. Internally the launcher extracts its bundled resources to a temporary directory and runs Godot as a child process; the distribution has one executable and one editable configuration file. A Windows console accompanies this initial desktop launcher.
 
@@ -37,13 +39,15 @@ Use your configured port. If the port is occupied, startup reports the conflict 
 
 Lab308 loads by default. Additional episodes come from `<simuhome_dir>/data/benchmark`. An optional `scenario_dir` setting selects another directory of SimuHome episode JSON files. Missing scenario directories are allowed and simply supply no extra episodes. JSON types, non-empty path settings, and the port are validated at startup. Restart after changing settings or restoring a missing SimuHome checkout to switch back to the external core.
 
-Logs (`ami-habitat.log`, `godot.log`) and graph exports are stored in:
+## Logs and shared configuration
+
+Logs (`ami-habitat.log`, `godot.log`), graph exports and the optional shared `ami-habitat.json` are stored in:
 
 - Windows: `%LOCALAPPDATA%/AmI-Habitat`
 - macOS: `~/Library/Application Support/AmI-Habitat`
 - Linux: `$XDG_STATE_HOME/ami-habitat`, default `~/.local/state/ami-habitat`
 
-Command-line options:
+## Command line
 
 ```sh
 AmI-Habitat --config /path/to/ami-habitat.json

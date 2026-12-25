@@ -7,6 +7,7 @@ Use the local origin `http://127.0.0.1:8088` or the configured desktop port. The
 | `GET /api/scenarios` | Built-in and dynamic scenario IDs, names, `source`, `is_default` |
 | `POST /api/scenarios/load` | Load `{"scenario_id":"lab308"}` or a discovered JSON episode ID |
 | `GET /api/state` | Live SimuHome snapshot, revision, query |
+| `GET /api/environment`, `POST /api/environment` | Read or change the [simulated clock, weather and speed](ENVIRONMENT.md) |
 | `POST /api/character/presence` | Report `actor_id`, nullable `room_id`, and current `revision` |
 | `GET /api/health` | Service and compatibility profile |
 | `GET /`, `/workspaces` | HMAS platform/workspace discovery, Turtle |

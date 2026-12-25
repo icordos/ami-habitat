@@ -8,18 +8,17 @@ aimas-upb/beia-living-lab-simulator and aimas-upb/llm-agents-for-ami
 from __future__ import annotations
 
 from copy import deepcopy
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 import math
 
 from src.simulator.domain.clusters.basic_information import BasicInformationCluster
 from src.simulator.domain.devices.base import Device
-from src.simulator.domain.home import Home
 from src.simulator.domain.result import ErrorCode, Result
 
-from .virtual_devices import number
-
-SITE_LAT = 44.43
-SITE_LON = 26.10
+from .environment import (
+    WEATHER_NUMBERS, ControlledHome, clamp, daylight_fraction, epoch_at_hour, hour_of_day, number,
+    parse_controls, pinned_controls, pv_fraction, require_string, site_epoch, site_moment, update_weather,
+)
 
 SE_AC_MAX_W = 6000.0
 SE_DC_ARRAY_WP = 7500.0
@@ -48,10 +47,7 @@ CHARGER_PRIORITIES = ("Solar first", "Solar and utility simultaneously", "Solar 
 SIM_NUMBERS = {
     "speed": ("speed", 0.1, 360.0, False),
     "clock_hour": ("clock_h", 0.0, 23.99, False),
-    "cloud_cover": ("cloud", 0.0, 100.0, True),
-    "outdoor_temperature": ("t_out", -30.0, 45.0, True),
-    "outdoor_humidity": ("h_out", 0.0, 100.0, True),
-    "outdoor_pm25": ("pm25_out", 0.0, 500.0, True),
+    **WEATHER_NUMBERS,
     "pressure": ("pressure", 950.0, 1060.0, True),
     "illuminance": ("illuminance", 0.0, 10000.0, True),
     "hotspot1": ("hotspot1", -40.0, 300.0, False),
@@ -74,66 +70,11 @@ SIM_SWITCHES = {
 }
 
 
-def _clamp(value: float, lo: float, hi: float) -> float:
-    return max(lo, min(hi, value))
-
-
-def site_offset_hours(epoch: float) -> float:
-    """UTC offset in Bucharest (EU DST rule; computed so Windows needs no tz database)."""
-    year = datetime.fromtimestamp(epoch, timezone.utc).year
-
-    def last_sunday(month: int) -> float:
-        end = datetime(year, month, 31, 1, tzinfo=timezone.utc)
-        return (end - timedelta(days=(end.weekday() + 1) % 7)).timestamp()
-
-    return 3.0 if last_sunday(3) <= epoch < last_sunday(10) else 2.0
-
-
-def site_moment(epoch: float) -> datetime:
-    return datetime.fromtimestamp(epoch, timezone(timedelta(hours=site_offset_hours(epoch))))
-
-
-def site_epoch(local: datetime) -> float:
-    """Epoch of a naive Bucharest wall-clock time, whatever the host's time zone."""
-    winter = local.replace(tzinfo=timezone(timedelta(hours=2))).timestamp()
-    summer = winter - 3600.0
-    return summer if site_offset_hours(summer) == 3.0 else winter
-
-
-def sun_elevation(day_of_year: int, local_hour: float, utc_offset: float) -> float:
-    """Solar elevation in degrees over Bucharest (44.43 N, 26.10 E)."""
-    g = 2 * math.pi / 365 * (day_of_year - 1 + (local_hour - 12) / 24)
-    decl = (0.006918 - 0.399912 * math.cos(g) + 0.070257 * math.sin(g)
-            - 0.006758 * math.cos(2 * g) + 0.000907 * math.sin(2 * g)
-            - 0.002697 * math.cos(3 * g) + 0.00148 * math.sin(3 * g))
-    eot = 229.18 * (0.000075 + 0.001868 * math.cos(g) - 0.032077 * math.sin(g)
-                    - 0.014615 * math.cos(2 * g) - 0.040849 * math.sin(2 * g))
-    solar_time = local_hour * 60 + eot + 4 * SITE_LON - 60 * utc_offset
-    hour_angle = math.radians(solar_time / 4 - 180)
-    lat = math.radians(SITE_LAT)
-    sin_el = math.sin(lat) * math.sin(decl) + math.cos(lat) * math.cos(decl) * math.cos(hour_angle)
-    return math.degrees(math.asin(_clamp(sin_el, -1.0, 1.0)))
-
-
-def pv_fraction(elevation_deg: float, cloud_pct: float) -> float:
-    """Share of an array's peak power produced now (tilted array, losses included)."""
-    if elevation_deg <= 0:
-        return 0.0
-    clear = math.sin(math.radians(elevation_deg)) ** 0.8
-    return 0.88 * clear * (1.0 - 0.75 * (cloud_pct / 100.0) ** 1.5)
-
-
 def _workday_curve(local_hour: float) -> float:
     """Smooth 0..1 activity envelope peaking during office/lab hours (08:00-18:00)."""
     morning = 1.0 / (1.0 + math.exp(-(local_hour - 7.5) * 1.4))
     evening = 1.0 / (1.0 + math.exp((local_hour - 18.5) * 1.2))
     return morning * evening
-
-
-def _rush_hour(local_hour: float, peak: float, width: float) -> float:
-    """Bell curve around a daily peak, using circular distance so midnight is seamless."""
-    distance = (local_hour - peak + 12.0) % 24.0 - 12.0
-    return math.exp(-(distance / width) ** 2)
 
 
 def default_world() -> dict:
@@ -229,24 +170,10 @@ def _cover_state(pos: float, target: float) -> str:
     return "closed" if pos <= 0.0 else "open"
 
 
-def _require_string(value, name: str) -> str:
-    if not isinstance(value, str) or not value.strip():
-        raise ValueError(f"{name} must be a non-empty string")
-    return value.strip()
-
-
 def _require_choice(value, allowed: tuple[str, ...], name: str) -> str:
     if not isinstance(value, str) or value not in allowed:
         raise ValueError(f"{name} must be one of {list(allowed)}")
     return value
-
-
-def _require_bool(value, name: str) -> bool:
-    if isinstance(value, bool):
-        return value
-    if isinstance(value, str) and value.strip().lower() in ("on", "true", "1", "off", "false", "0"):
-        return value.strip().lower() in ("on", "true", "1")
-    raise ValueError(f"{name} must be a boolean")
 
 
 class BeiaDevice(Device):
@@ -295,7 +222,7 @@ class BeiaDevice(Device):
             return Result.fail(ErrorCode.VALIDATION_ERROR, str(exc))
 
 
-class BeiaHome(Home):
+class BeiaHome(ControlledHome):
     """SimuHome World running the 5-area, 22-device BEIA Living Lab with full time-evolving physics."""
 
     def __init__(self, people_provider, *, tick_interval: float = 0.1,
@@ -369,65 +296,27 @@ class BeiaHome(Home):
     def _update_environment(self) -> None:
         """Advance diurnal outdoor weather, illuminance, and site load from the simulated clock."""
         w = self.world
-        moment = self.sim_moment()
-        doy = moment.timetuple().tm_yday
-        local_hour = moment.hour + moment.minute / 60.0 + moment.second / 3600.0
-        offset = moment.utcoffset().total_seconds() / 3600.0
-        w["sun_el"] = sun_elevation(doy, local_hour, offset)
-
+        update_weather(w, self.sim_epoch, self.manual_overrides)
         if not w["auto_weather"]:
             return
 
-        # Weather runs on absolute time, so calendar and DST boundaries cause no jumps.
         total_hours = self.sim_epoch / 3600.0
-        phase = 2.0 * math.pi * (total_hours + 3.0 - 9.0) / 24.0  # trough ~03:00, peak ~15:00 (UTC+3)
-        # -1 in late January .. +1 in late July, about +0.5 on the default 24 September.
-        season = math.cos(2.0 * math.pi * (doy + local_hour / 24.0 - 208.0) / 365.25)
-        swing = 6.9 + 3.0 * season  # clear summer days swing more than winter ones
-        work = _workday_curve(local_hour)
-
-        if "cloud" not in self.manual_overrides:
-            cloud = 22.0 + 18.0 * math.sin(2.0 * math.pi * total_hours / 19.0) + 10.0 * math.cos(2.0 * math.pi * total_hours / 7.5)
-            w["cloud"] = _clamp(cloud, 5.0, 85.0)
-
-        if "t_out" not in self.manual_overrides:
-            # Bucharest climate: ~-5..3 C in January, ~10..27 C late September, ~14..34 C in July.
-            w["t_out"] = _clamp(12.0 + 12.5 * season + swing * math.sin(phase) - 2.5 * (w["cloud"] / 100.0), -30.0, 45.0)
-
-        if "h_out" not in self.manual_overrides:
-            # Humidity mirrors temperature: highest at dawn, in winter, and under clouds.
-            w["h_out"] = _clamp(66.0 - 11.0 * season - 2.1 * swing * math.sin(phase) + 12.0 * (w["cloud"] / 100.0), 20.0, 95.0)
-
-        if "pm25_out" not in self.manual_overrides:
-            # Urban background + morning (~08:30) and evening (~19:30) traffic peaks.
-            morning_rush = 18.0 * _rush_hour(local_hour, 8.5, 2.2)
-            evening_rush = 20.0 * _rush_hour(local_hour, 19.5, 2.5)
-            w["pm25_out"] = _clamp(12.0 + morning_rush + evening_rush, 2.0, 500.0)
-
-        if "pressure" not in self.manual_overrides:
-            w["pressure"] = _clamp(
-                1013.2 + 3.5 * math.sin(2.0 * math.pi * total_hours / 36.0)
-                + 1.0 * math.cos(2.0 * phase),
-                950.0, 1060.0,
-            )
+        work = _workday_curve(hour_of_day(self.sim_moment()))
 
         if "illuminance" not in self.manual_overrides:
-            pv_f = pv_fraction(w["sun_el"], w["cloud"])
-            # Twilight glow holds until direct sun outshines it, so dawn and dusk stay monotonic.
-            twilight = 0.015 * _clamp((w["sun_el"] + 6.0) / 6.0, 0.0, 1.0)
-            outdoor_lux = 50000.0 * max(pv_f, twilight)
+            outdoor_lux = 50000.0 * daylight_fraction(w["sun_el"], w["cloud"])
             vent = w["w2_pos"] / 100.0
-            w["illuminance"] = _clamp(20.0 + outdoor_lux * (0.015 + 0.045 * vent), 0.0, 10000.0)
+            w["illuminance"] = clamp(20.0 + outdoor_lux * (0.015 + 0.045 * vent), 0.0, 10000.0)
 
         if "base_load" not in self.manual_overrides:
             # Office/lab site load: ~750 W overnight, ~1500-2100 W daytime.
-            w["base_load"] = _clamp(
+            w["base_load"] = clamp(
                 750.0 + 1150.0 * work + 200.0 * math.sin(2.0 * math.pi * (total_hours + 3.0) / 6.0),
                 200.0, 20000.0,
             )
 
         if "effekta_load" not in self.manual_overrides:
-            w["effekta_load"] = _clamp(450.0 + 450.0 * work, 100.0, 5000.0)
+            w["effekta_load"] = clamp(450.0 + 450.0 * work, 100.0, 5000.0)
 
     def _update_derived(self) -> None:
         self._hvac(0.0)
@@ -467,16 +356,16 @@ class BeiaHome(Home):
         leak = min(dt_min * (0.01 + 0.10 * vent), 1.0)
         w["t_in"] = w["t_in"] + leak * (w["t_out"] - w["t_in"])
         self._hvac(dt_min)
-        w["t_in"] = _clamp(w["t_in"], -10.0, 45.0)
+        w["t_in"] = clamp(w["t_in"], -10.0, 45.0)
 
         # Peroni 22 temperature: building heating holds 20 C, window pulls toward outdoors
         heat_hold = min(dt_min * 0.02, 1.0)
         leak_p = min(dt_min * 0.10 * vent_p, 1.0)
         tp = w["t_peroni"] + heat_hold * (20.0 - w["t_peroni"])
-        w["t_peroni"] = _clamp(tp + leak_p * (w["t_out"] - tp), -10.0, 45.0)
+        w["t_peroni"] = clamp(tp + leak_p * (w["t_out"] - tp), -10.0, 45.0)
 
         # Garaj humidity: outdoor exchange + Blue Air dehumidifier
-        w["h_in"] = _clamp(w["h_in"] + min(dt_min * (0.005 + 0.08 * vent), 1.0) * (w["h_out"] - w["h_in"]),
+        w["h_in"] = clamp(w["h_in"] + min(dt_min * (0.005 + 0.08 * vent), 1.0) * (w["h_out"] - w["h_in"]),
                            0.0, 100.0)
         if w["dehum"] and w["h_in"] > w["dehum_target"]:
             w["h_in"] = max(w["dehum_target"], w["h_in"] - DEHUM_RATE * dt_min)
@@ -484,12 +373,12 @@ class BeiaHome(Home):
         # Garaj CO2: 15 ppm per occupied minute, flushed toward 420 ppm
         gen = 15.0 * dt_min if occupied else 0.0
         flush = min(dt_min * (0.005 + 0.15 * vent), 1.0)
-        w["co2"] = _clamp(w["co2"] + gen - flush * (w["co2"] - 420.0), 400.0, 5000.0)
+        w["co2"] = clamp(w["co2"] + gen - flush * (w["co2"] - 420.0), 400.0, 5000.0)
 
         # Garaj PM2.5: infiltration through window, removal by Blue Air purifier
         infil = min(dt_min * (0.005 + 0.10 * vent), 1.0)
         clean = min(dt_min * 0.15 * self._fan_effective_pct() / 100.0, 1.0)
-        w["pm25"] = _clamp((w["pm25"] + infil * (w["pm25_out"] - w["pm25"])) * (1.0 - clean), 0.0, 500.0)
+        w["pm25"] = clamp((w["pm25"] + infil * (w["pm25_out"] - w["pm25"])) * (1.0 - clean), 0.0, 500.0)
 
         # Energy counters (kWh)
         w["hm_energy"] += self._plug_watts() * dt_min / 60.0 / 1000.0
@@ -531,11 +420,6 @@ class BeiaHome(Home):
 
     def _solar(self, dt_min: float) -> None:
         w = self.world
-        moment = self.sim_moment()
-        doy = moment.timetuple().tm_yday
-        local_hour = moment.hour + moment.minute / 60.0 + moment.second / 3600.0
-        offset = moment.utcoffset().total_seconds() / 3600.0
-        w["sun_el"] = sun_elevation(doy, local_hour, offset)
         dc = SE_DC_ARRAY_WP * pv_fraction(w["sun_el"], w["cloud"])
         if w["sun_el"] <= -2.0:
             status = "Sleeping"
@@ -576,7 +460,7 @@ class BeiaHome(Home):
             elif mode != "Solar/Battery" and soc >= EFFEKTA_BACK_TO_BATTERY:
                 mode = "Solar/Battery"
         if mode == "Solar/Battery":
-            batt = _clamp(pv - load, -EFFEKTA_RATED_W, EFFEKTA_RATED_W)
+            batt = clamp(pv - load, -EFFEKTA_RATED_W, EFFEKTA_RATED_W)
             if soc >= 100.0 and batt > 0.0:
                 pv, batt = load, 0.0
             if soc <= 0.0 and batt < 0.0:
@@ -594,7 +478,7 @@ class BeiaHome(Home):
                 pv = 0.0
             grid = load + grid_charge
         hours = dt_min / 60.0
-        w["soc"] = _clamp(soc + batt * hours / EFFEKTA_BATTERY_WH * 100.0, 0.0, 100.0)
+        w["soc"] = clamp(soc + batt * hours / EFFEKTA_BATTERY_WH * 100.0, 0.0, 100.0)
         w["e_mode"], w["e_pv"], w["e_batt"], w["e_grid"] = mode, pv, batt, grid
         w["e_pv_energy"] += pv * hours / 1000.0
         w["e_load_energy"] += load * hours / 1000.0
@@ -639,7 +523,7 @@ class BeiaHome(Home):
             "speed": round(w["speed"], 2),
             "running": bool(w["running"]),
             "auto_weather": bool(w["auto_weather"]),
-            "manual_overrides": sorted(key for key, spec in SIM_NUMBERS.items() if spec[0] in self.manual_overrides),
+            "manual_overrides": pinned_controls(SIM_NUMBERS, self.manual_overrides),
             "clock_hour": clock_h,
             "sim_time": moment.isoformat(timespec="seconds"),
             "sun_elevation": round(w["sun_el"], 1),
@@ -667,33 +551,7 @@ class BeiaHome(Home):
 
     def apply_sim_controls(self, updates: dict) -> dict:
         """Apply simulator control updates (accepts short keys or HA entity IDs like number.sim_*)."""
-        if not isinstance(updates, dict):
-            raise ValueError("Simulator update payload must be a JSON object")
-
-        normalized = {}
-        for raw_key, value in updates.items():
-            key = str(raw_key).strip()
-            for prefix in ("number.sim_", "switch.sim_", "text.sim_", "button.sim_"):
-                if key.startswith(prefix):
-                    key = key[len(prefix):]
-                    break
-            if key == "inject_rf":
-                key = "inject_rf_code"
-            normalized[key] = value
-
-        allowed = set(SIM_NUMBERS) | set(SIM_SWITCHES) | {"inject_rf_code", "reset"}
-        unknown = set(normalized) - allowed
-        if unknown:
-            raise ValueError(f"Unknown simulator control(s): {sorted(unknown)}")
-
-        # Validate everything before changing anything: a rejected request has no effect.
-        numbers = {key: number(normalized[key], lo, hi, key)
-                   for key, (_, lo, hi, _) in SIM_NUMBERS.items() if key in normalized}
-        switches = {key: _require_bool(normalized[key], key) for key in SIM_SWITCHES if key in normalized}
-        reset = "reset" in normalized and _require_bool(normalized["reset"], "reset")
-        rf_code = (_require_string(normalized["inject_rf_code"], "inject_rf_code")
-                   if "inject_rf_code" in normalized else None)
-
+        numbers, switches, texts, reset = parse_controls(updates, SIM_NUMBERS, SIM_SWITCHES, ("inject_rf_code",))
         if reset:
             self.world = default_world()
             self.sim_epoch = self._base_epoch
@@ -710,15 +568,14 @@ class BeiaHome(Home):
         for key, val in numbers.items():
             world_key, _, _, overridable = SIM_NUMBERS[key]
             if key == "clock_hour":
-                midnight = self.sim_moment().replace(hour=0, minute=0, second=0, microsecond=0, tzinfo=None)
-                self.sim_epoch = site_epoch(midnight + timedelta(hours=val))
+                self.sim_epoch = epoch_at_hour(self.sim_epoch, val)
             else:
                 self.world[world_key] = val
                 if overridable:
                     self.manual_overrides.add(world_key)
 
-        if rf_code is not None:
-            self.world["rf_last_rx"] = rf_code
+        if "inject_rf_code" in texts:
+            self.world["rf_last_rx"] = texts["inject_rf_code"]
 
         self._update_environment()
         self._update_derived()
@@ -737,7 +594,7 @@ class BeiaHome(Home):
                 value = float(code[8:])
             except ValueError:
                 return
-            w["lg_target"] = _clamp(round(value * 2.0) / 2.0, 16.0, 30.0)
+            w["lg_target"] = clamp(round(value * 2.0) / 2.0, 16.0, 30.0)
         elif code.startswith("lg_fan_") and code[7:] in ("low", "mid", "high", "auto"):
             w["lg_fan"] = code[7:]
 
@@ -841,7 +698,7 @@ class BeiaHome(Home):
                 elif action == "switch_toggle":
                     w["hm_plug"] = not w["hm_plug"]
         elif device_id == "broadlink_rm4_pro_garaj":
-            code = _require_string(args.get("value"), "value")
+            code = require_string(args.get("value"), "value")
             w["ir_last"] = code
             if code.startswith("lg_") and w["fibaro_plug"]:
                 self._apply_lg_ir(code)
@@ -852,7 +709,7 @@ class BeiaHome(Home):
             elif code == "window2_stop":
                 w["w2_target"] = w["w2_pos"]
         elif device_id == "rfbridge433":
-            w["rf_sent"] = _require_string(args.get("value"), "value")
+            w["rf_sent"] = require_string(args.get("value"), "value")
         elif device_id in ("camera_termica_1", "camera_termica_2"):
             key = "threshold1" if device_id.endswith("1") else "threshold2"
             w[key] = number(args.get("value"), 20, 300, "value")

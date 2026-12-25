@@ -115,7 +115,9 @@ def create_app(runtime=None, *, graph_snapshot_dir=None, hasp_variant=None, hasp
     def health():
         return {"status": "ok", "hasp_profile": variant, "hasp_variants": VARIANTS,
                 "semantic_capabilities": {"td_sosa_supported": True, "homeont": variant != "legacy",
-                                          "websub": True}, "version": version()}
+                                          "websub": True}, "version": version(),
+                "simuhome": {"found": not app.state.runtime.using_bundled_simulator,
+                             "path": str(app.state.runtime.configured_simulator_root)}}
 
     @app.get("/_clock")
     def clock():
@@ -133,7 +135,7 @@ def create_app(runtime=None, *, graph_snapshot_dir=None, hasp_variant=None, hasp
             raise HTTPException(404, {"error": "clock_unavailable", "entity_id": clock_entity})
         if clock_entity == "" or not state["rooms"]:
             raise HTTPException(404, {"error": "no_clock"})
-        # BEIA's clock carries the site's own UTC offset; other scenarios use the host's.
+        # The simulator timestamp carries the site's own UTC offset.
         site_time = state.get("simulator", {}).get("sim_time")
         moment = datetime.fromisoformat(site_time or state["current_time"])
         if not site_time:
@@ -159,24 +161,39 @@ def create_app(runtime=None, *, graph_snapshot_dir=None, hasp_variant=None, hasp
     def state():
         return snapshot()
 
-    @app.get("/api/beia/sim")
-    def get_beia_sim():
+    def require_beia():
+        if app.state.runtime.scenario_id != "beia":
+            raise HTTPException(404, "BEIA simulator is not active")
+
+    @app.get("/api/environment")
+    def get_environment():
         try:
-            return app.state.runtime.get_beia_sim()
+            return app.state.runtime.get_environment()
         except KeyError as exc:
             raise HTTPException(404, str(exc)) from exc
 
-    @app.post("/api/beia/sim")
-    async def update_beia_sim(request: Request):
+    @app.post("/api/environment")
+    async def update_environment(request: Request):
         payload = await json_object(request)
         try:
-            result = await run_in_threadpool(app.state.runtime.update_beia_sim, payload)
+            result = await run_in_threadpool(app.state.runtime.update_environment, payload)
             await hub.capture()
             return result
         except KeyError as exc:
             raise HTTPException(404, str(exc)) from exc
         except ScenarioError as exc:
             raise HTTPException(422, str(exc)) from exc
+
+    # Earlier BEIA-only address of the same controls.
+    @app.get("/api/beia/sim")
+    def get_beia_sim():
+        require_beia()
+        return get_environment()
+
+    @app.post("/api/beia/sim")
+    async def update_beia_sim(request: Request):
+        require_beia()
+        return await update_environment(request)
 
     @app.post("/api/character/presence")
     async def update_presence(body: PresenceRequest):

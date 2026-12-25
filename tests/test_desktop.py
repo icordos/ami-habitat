@@ -58,6 +58,7 @@ def test_portable_example_and_local_override(tmp_path, monkeypatch):
     config = tmp_path / "ami-habitat.example.json"
     config.write_bytes(example.read_bytes())
     monkeypatch.setattr(desktop, "application_directory", lambda: tmp_path)
+    monkeypatch.setattr(desktop, "user_data_directory", lambda: tmp_path / "user-data")
     assert desktop.default_config() == config
     settings, simulator, _ = desktop.load_settings(config)
     assert settings == desktop.Settings()
@@ -72,6 +73,21 @@ def test_portable_example_and_local_override(tmp_path, monkeypatch):
     local = write_config(tmp_path, port=9095)
     assert desktop.default_config() == local
     assert desktop.load_settings(local)[0].port == 9095
+
+
+def test_shared_config_applies_to_every_packaged_release(tmp_path, monkeypatch):
+    release, shared = tmp_path / "release", tmp_path / "user-data"
+    release.mkdir()
+    shared.mkdir()
+    monkeypatch.setattr(desktop, "application_directory", lambda: release)
+    monkeypatch.setattr(desktop, "user_data_directory", lambda: shared)
+    beside = write_config(release)
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    assert desktop.default_config() == beside
+    common = write_config(shared)
+    assert desktop.default_config() == common
+    monkeypatch.setattr(sys, "frozen", False)
+    assert desktop.default_config() == beside  # source runs keep their own config
 
 
 def test_cold_start_without_external_simulator_uses_bundled_core(tmp_path):
@@ -92,6 +108,7 @@ runtime = Runtime(simulator_root=Path(sys.argv[1]))
 assert runtime.using_bundled_simulator
 assert "simuhome.zip" in sys.modules["src.simulator.domain.home"].__file__
 with TestClient(create_app(runtime)) as client:
+    assert client.get("/api/health").json()["simuhome"] == {"found": False, "path": str(Path(sys.argv[1]).resolve())}
     assert [entry["id"] for entry in client.get("/api/scenarios").json()] == ["lab308", "beia"]
     state = client.get("/api/state").json()
     assert state["scenario_id"] == "lab308"
@@ -115,7 +132,8 @@ def test_frozen_config_location_and_library_isolation(tmp_path, monkeypatch):
     assert desktop.application_directory() == tmp_path
     monkeypatch.setenv("LD_LIBRARY_PATH", "/tmp/_MEIxxx")
     monkeypatch.setenv("LD_LIBRARY_PATH_ORIG", "/system/libraries")
-    env = desktop.child_environment(9191)
+    env = desktop.child_environment(9191, tmp_path / "ami-habitat.json")
+    assert env["AMI_HABITAT_CONFIG"] == str((tmp_path / "ami-habitat.json").resolve())
     assert env["AMI_HABITAT_API_URL"] == "http://127.0.0.1:9191"
     assert env["REALHOME_API_URL"] == env["AMI_HABITAT_API_URL"]
     assert env["LD_LIBRARY_PATH"] == "/system/libraries"

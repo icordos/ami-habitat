@@ -52,7 +52,7 @@ curl -fsS http://127.0.0.1:8088/workspaces/lab308/artifacts/lights_308/actions/l
 curl -fsS http://127.0.0.1:8088/workspaces/lab308/properties/illuminance
 ```
 
-The last request returns `750` in a fresh lab. Read `/_graph` for the RDF description of the current home. The [agent guide](docs/hasp-contract.md) covers the `latest`, `release-1.0` and `legacy` discovery formats, subscriptions and effect queries. The server is designed for local experiments and has no authentication. Keep it on loopback.
+The last request returns about `750` in a freshly loaded lab; daylight then [changes with the simulated time](docs/ENVIRONMENT.md). Read `/_graph` for the RDF description of the current home. The [agent guide](docs/hasp-contract.md) covers the `latest`, `release-1.0` and `legacy` discovery formats, subscriptions and effect queries. The server is designed for local experiments and has no authentication. Keep it on loopback.
 
 ## Explore the project
 
@@ -60,6 +60,7 @@ The last request returns `750` in a fresh lab. Read `/_graph` for the RDF descri
 | --- | --- |
 | Move the resident, inspect devices or load scenarios | [Interactive guide](docs/guide.md) |
 | Understand sensor readings and device mappings | [Lab 308 model](docs/lab308-mapping.md) |
+| Change the time of day, weather or simulation speed | [Simulated environment](docs/ENVIRONMENT.md) |
 | Connect an agent or script | [HASP](docs/hasp-contract.md) · [Endpoints](docs/api.md) · [Legacy TD-SOSA](docs/td-sosa.md) |
 | Change the scene or the simulator | [Godot client](godot/) · [Python backend](backend/) |
 | Run tests or package the desktop app | [Contributing](CONTRIBUTING.md) · [Build guide](docs/BUILDING.md) |

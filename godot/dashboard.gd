@@ -149,8 +149,7 @@ static func mount(view) -> void:
 	mode.name = "LightingSwitch"
 	view.lighting_button = mode
 	tool(brand,"focus","Reset camera  ·  Home",view._reset_camera)
-	view.sim_toggle = tool(brand,"sim","Toggle live physics simulator controls",func(): view.sim_panel.visible = not view.sim_panel.visible)
-	view.sim_toggle.text = " Physics"
+	view.sim_toggle = tool(brand,"sim","Show or hide environment controls",func(): view.sim_panel.visible = not view.sim_panel.visible)
 	view.sim_toggle.hide()
 	var controls := row(panel(ui,theme,Control.PRESET_TOP_RIGHT,Rect2(-826,20,446,64)))
 	view.picker.custom_minimum_size.x = 254
@@ -169,6 +168,23 @@ static func mount(view) -> void:
 	view.refresh_button.tooltip_text = "Refresh scenarios"
 	view.refresh_button.pressed.connect(view._catalog)
 	controls.add_child(view.refresh_button)
+
+	view.simuhome_notice = panel(ui, theme, Control.PRESET_TOP_RIGHT, Rect2(-826, 96, 446, 0), 14)
+	view.simuhome_notice.hide()
+	var notice_box := VBoxContainer.new()
+	view.simuhome_notice.add_child(notice_box)
+	var notice_head := row(notice_box, 8)
+	var notice_title := label("SimuHome folder not found", 14, GOLD, true)
+	expand(notice_title)
+	notice_head.add_child(notice_title)
+	var dismiss := Button.new()
+	dismiss.text = "Dismiss"
+	dismiss.focus_mode = Control.FOCUS_NONE
+	dismiss.pressed.connect(view.simuhome_notice.hide)
+	notice_head.add_child(dismiss)
+	view.simuhome_notice_text = label("", 12, MUTED)
+	view.simuhome_notice_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	notice_box.add_child(view.simuhome_notice_text)
 
 	var sidebar := panel(ui,theme,Control.PRESET_RIGHT_WIDE,Rect2(-360,20,340,-40),20)
 	var content := VBoxContainer.new()
@@ -269,17 +285,17 @@ static func mount(view) -> void:
 	layout.add_child(sim_box)
 	var sim_title := Button.new()
 	sim_title.name = "PhysicsDisclosure"
-	sim_title.text = "BEIA PHYSICS"
+	sim_title.text = "ENVIRONMENT"
 	sim_title.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	sim_title.focus_mode = Control.FOCUS_NONE
 	sim_title.add_theme_font_size_override("font_size", 12)
 	sim_title.add_theme_color_override("font_color", GOLD)
 	sim_title.icon = icon("chevron_down", GOLD, 18)
-	sim_title.tooltip_text = "Collapse physics controls"
+	sim_title.tooltip_text = "Collapse environment controls"
 	sim_title.pressed.connect(func():
 		sim_box.visible = not sim_box.visible
 		sim_title.icon = icon("chevron_down" if sim_box.visible else "chevron_right", GOLD, 18)
-		sim_title.tooltip_text = "Collapse physics controls" if sim_box.visible else "Expand physics controls"
+		sim_title.tooltip_text = "Collapse environment controls" if sim_box.visible else "Expand environment controls"
 		view.sim_panel.reset_size.call_deferred())
 	expand(sim_title)
 	sim_head.add_child(sim_title)
@@ -290,6 +306,7 @@ static func mount(view) -> void:
 	sim_head.add_child(view.sim_run_button)
 	view.sim_reset_button = Button.new()
 	view.sim_reset_button.text = "Reset"
+	view.sim_reset_button.tooltip_text = "Return the clock, weather and room readings to the start of the scenario"
 	view.sim_reset_button.focus_mode = Control.FOCUS_NONE
 	view.sim_reset_button.pressed.connect(view._sim_reset)
 	sim_head.add_child(view.sim_reset_button)
@@ -341,7 +358,7 @@ static func mount(view) -> void:
 		slider.max_value = hi
 		slider.step = step
 		slider.focus_mode = Control.FOCUS_NONE
-		var entry := {"slider": slider, "label": val_lbl, "name_label": name_lbl, "caption": caption, "unit": unit, "dragging": false}
+		var entry := {"slider": slider, "row": hdr, "label": val_lbl, "name_label": name_lbl, "caption": caption, "unit": unit, "dragging": false}
 		slider.drag_started.connect(func(): entry["dragging"] = true)
 		slider.drag_ended.connect(func(changed):
 			entry["dragging"] = false

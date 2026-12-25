@@ -37,18 +37,20 @@ Comfort targets from `beia.yaml`:
 - **Peroni 22:** Building heating holds 20 °C while `deschidere_inchidere_geam_telecontact` pulls room temperature toward outdoors. Five Fibaro flood sensors (`flood_sensor_1/2/3/4/6`) report moisture alarms and room temperature.
 - **Solar & Grid:** Bucharest solar elevation and cloud cover drive 3-phase `solaredge_i4` production and `solarassistant_effekta` PV input / 48 V LiFePO4 battery SoC / Voltronic priority logic. `solaredge_i4_m1/ac_power` reports net grid power (positive = export, negative = import) against the live building load plus appliance draw.
 
+The clock, weather and basic controls are shared with [every other scenario](ENVIRONMENT.md); the rest is specific to BEIA.
+
 ### Simulator controls API & Godot panel
 
-Inspect or steer the physics simulation live via `GET /api/beia/sim` and `POST /api/beia/sim` (accepting short keys like `speed`, `clock_hour`, `outdoor_temperature`, `outdoor_humidity`, `outdoor_pm25`, `cloud_cover`, `base_load`, `running`, `auto_weather`, `reset`, or Home Assistant entity IDs like `number.sim_outdoor_temperature` and `switch.sim_flood1`):
+Inspect or steer the physics simulation live via `GET /api/environment` and `POST /api/environment` (the older `/api/beia/sim` still works for this scenario; accepting short keys like `speed`, `clock_hour`, `outdoor_temperature`, `outdoor_humidity`, `outdoor_pm25`, `cloud_cover`, `base_load`, `running`, `auto_weather`, `reset`, or Home Assistant entity IDs like `number.sim_outdoor_temperature` and `switch.sim_flood1`):
 
 ```sh
-curl -fsS http://127.0.0.1:8088/api/beia/sim
+curl -fsS http://127.0.0.1:8088/api/environment
 curl -fsS -X POST -H 'Content-Type: application/json' \
-  -d '{"speed":60,"clock_hour":14.5,"cloud_cover":10}' http://127.0.0.1:8088/api/beia/sim
+  -d '{"speed":60,"clock_hour":14.5,"cloud_cover":10}' http://127.0.0.1:8088/api/environment
 ```
 
-In Godot, the **BEIA Physics** panel lets you pause/resume, switch simulation speed (`1×`, `10×`, `60×`, `240×`), scrub the time of day, toggle diurnal auto-weather, or override outdoor conditions (overridden values are marked *pinned*) while the 3D scene lighting dynamically follows the simulated sun elevation.
+In Godot, the **Environment** panel lets you pause/resume, switch simulation speed (`1×`, `10×`, `60×`, `240×`), scrub the time of day, toggle diurnal auto-weather, or override outdoor conditions (overridden values are marked *pinned*) while the 3D scene lighting dynamically follows the simulated sun elevation.
 
-Click the **BEIA Physics** heading to collapse or expand the panel. The **Time of day** slider, Pause/Resume and Reset stay available when collapsed. The **Physics** toolbar button hides or shows the entire panel.
+Click the **Environment** heading to collapse or expand the panel. The **Time of day** slider, Pause/Resume and Reset stay available when collapsed. The chart button in the toolbar hides or shows the entire panel.
 
 Drag **Time of day** to preview a time from 00:00 to 23:59. Release to jump within the current simulated day, keeping the current speed and pause state. The sun, automatic weather and solar production update immediately. Indoor conditions and energy counters continue from their current values without replaying the skipped hours.

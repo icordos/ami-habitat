@@ -55,6 +55,8 @@ var interaction_buttons := VBoxContainer.new()
 var interaction_feedback := Label.new()
 var interaction_key := ""
 var interaction_busy := false
+var simuhome_notice: PanelContainer
+var simuhome_notice_text: Label
 var manual_lighting := false
 var lighting_button: Button
 var sim_toggle: Button
@@ -183,6 +185,17 @@ func _catalog() -> void:
 		if entry["id"] == last_state.get("scenario_id"):
 			picker.select(picker.item_count - 1)
 	status.text = "%d scenarios" % data.size()
+	var health: Variant = await _api("/api/health")
+	if health is Dictionary:
+		_update_simuhome_notice(health.get("simuhome", {}), data.any(func(entry): return entry.get("source") == "file"))
+
+
+func _update_simuhome_notice(simuhome: Dictionary, has_episodes: bool) -> void:
+	# Without a checkout the app falls back to its bundled core, which has no episodes.
+	simuhome_notice.visible = not simuhome.get("found", true) and not has_episodes
+	var config := OS.get_environment("AMI_HABITAT_CONFIG")
+	simuhome_notice_text.text = "Looked in %s. Only the built-in homes are available. To add the SimuHome scenarios, set simuhome_dir in %s and restart." % [
+		simuhome.get("path", ""), config if not config.is_empty() else "the configuration file"]
 
 
 func _load_selected() -> void:
@@ -325,19 +338,22 @@ func _update_simulator_panel(sim: Variant) -> void:
 	sim_auto_check.button_pressed = auto
 	# Pins only matter while auto weather drives the other values.
 	var pinned: Array = sim.get("manual_overrides", []) if auto else []
-	sim_auto_check.text = "Auto weather & load" + ("  ·  %d pinned" % pinned.size() if not pinned.is_empty() else "")
+	sim_auto_check.text = ("Auto weather & load" if sim.has("base_load") else "Auto weather") + ("  ·  %d pinned" % pinned.size() if not pinned.is_empty() else "")
 	sim_auto_check.tooltip_text = "Switch off and on again to release pinned values" if not pinned.is_empty() else ""
-	sim_summary.text = "Sun %.1f°  ·  Out %.1f°C / %.0f%% RH\nPM2.5 %.0f µg/m³  ·  Cloud %.0f%%  ·  %.0f×\nHVAC: %s" % [
+	sim_summary.text = "Sun %.1f°  ·  Out %.1f°C / %.0f%% RH\nPM2.5 %.0f µg/m³  ·  Cloud %.0f%%  ·  %.0f×" % [
 		elev, float(sim.get("outdoor_temperature", 0.0)), float(sim.get("outdoor_humidity", 0.0)),
 		float(sim.get("outdoor_pm25", 0.0)), cloud, float(sim.get("speed", 1.0)),
-		str(sim.get("lg_hvac_state", "off")),
 	]
+	if sim.has("lg_hvac_state"):
+		sim_summary.text += "\nHVAC: " + str(sim["lg_hvac_state"])
 	var cur_speed := roundi(float(sim.get("speed", 1.0)))
 	for spd in sim_speed_buttons:
 		var btn: Button = sim_speed_buttons[spd]
 		btn.modulate = Dashboard.MINT if int(spd) == cur_speed else Color.WHITE
 	for key in sim_sliders:
 		var entry: Dictionary = sim_sliders[key]
+		entry["row"].visible = sim.has(key)
+		entry["slider"].visible = sim.has(key)
 		var is_pinned: bool = key in pinned
 		entry["name_label"].text = entry["caption"] + ("  ·  pinned" if is_pinned else "")
 		entry["name_label"].add_theme_color_override("font_color", Dashboard.GOLD if is_pinned else Dashboard.TEXT)
@@ -371,7 +387,7 @@ func _sim_auto_toggled(pressed: bool) -> void:
 func _send_sim(payload: Dictionary) -> void:
 	if sim_request.get_http_client_status() != HTTPClient.STATUS_DISCONNECTED:
 		sim_request.cancel_request()
-	sim_request.request(base_url + "/api/beia/sim", PackedStringArray(["Content-Type: application/json"]),
+	sim_request.request(base_url + "/api/environment", PackedStringArray(["Content-Type: application/json"]),
 		HTTPClient.METHOD_POST, JSON.stringify(payload))
 
 

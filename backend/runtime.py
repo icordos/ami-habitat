@@ -31,6 +31,7 @@ class Runtime:
             "SIMUHOME_ROOT", str(Path(__file__).resolve().parents[2] / "SimuHome")
         ))).resolve()
         configured_root = self.simulator_root
+        self.configured_simulator_root = configured_root
         self.using_bundled_simulator = not all((configured_root / file).is_file() for file in (
             "src/simulator/domain/home.py", "src/simulator/application/home_initializer.py"))
         if self.using_bundled_simulator:
@@ -40,7 +41,8 @@ class Runtime:
             logging.getLogger(__name__).warning("SimuHome checkout unavailable at %s; using bundled core", configured_root)
         # The upstream package is named `src`; import it once at process startup.
         sys.path.insert(0, str(self.simulator_root))
-        self.Home = importlib.import_module("src.simulator.domain.home").Home
+        from .environment import EnvironmentHome  # needs SimuHome on the path
+        self.Home = EnvironmentHome
         init = importlib.import_module("src.simulator.application.home_initializer")
         self.Config = init.SimulationConfig
         self.initialize = init.initialize_home_from_config
@@ -107,6 +109,8 @@ class Runtime:
                 result = self.initialize(candidate, config)
                 if not result.success:
                     raise ScenarioError(result.error_detail or result.error_message)
+            if hasattr(candidate, "start_environment"):
+                candidate.start_environment()
         except (ValueError, KeyError, TypeError, AttributeError) as exc:
             raise ScenarioError(str(exc)) from exc
         with self.lock:
@@ -199,20 +203,20 @@ class Runtime:
                 raise ScenarioError(result.error_detail or result.error_message)
             return {"revision": self.revision, "device_id": device_id, "attributes": result.data}
 
-    def get_beia_sim(self):
+    def _environment(self, api_type, **args):
         with self.lock:
-            if self.home is None or not hasattr(self.home, "sim_state"):
-                raise KeyError("BEIA simulator is not active")
-            return self.home.sim_state()
+            if self.home is None:
+                raise KeyError("No scenario is loaded")
+            result = self.home.queue_api(api_type, **args)
+            if not result.success:
+                raise ScenarioError(result.error_detail or result.error_message)
+            return result.data
 
-    def update_beia_sim(self, updates: dict):
-        with self.lock:
-            if self.home is None or not hasattr(self.home, "apply_sim_controls"):
-                raise KeyError("BEIA simulator is not active")
-            try:
-                return self.home.apply_sim_controls(updates)
-            except ValueError as exc:
-                raise ScenarioError(str(exc)) from exc
+    def get_environment(self):
+        return self._environment("get_environment")
+
+    def update_environment(self, updates: dict):
+        return self._environment("update_environment", updates=updates)
 
     def close(self):
         with self.lock:

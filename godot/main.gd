@@ -61,6 +61,9 @@ var sim_toggle: Button
 var sim_panel: PanelContainer
 var sim_run_button: Button
 var sim_reset_button: Button
+var sim_time_slider: HSlider
+var sim_time_label: Label
+var sim_time_dragging := false
 var sim_auto_check: CheckButton
 var sim_summary: Label
 var sim_speed_buttons: Dictionary = {}
@@ -314,6 +317,10 @@ func _update_simulator_panel(sim: Variant) -> void:
 	sim_syncing = true
 	var running := bool(sim.get("running", true))
 	sim_run_button.text = "Pause" if running else "Resume"
+	if not sim_time_dragging:
+		# Use the site's exact minutes instead of the rounded decimal clock_hour.
+		var stamp: String = sim["sim_time"]
+		sim_time_slider.value = stamp.substr(11, 2).to_int() * 60 + stamp.substr(14, 2).to_int()
 	var auto := bool(sim.get("auto_weather", true))
 	sim_auto_check.button_pressed = auto
 	# Pins only matter while auto weather drives the other values.

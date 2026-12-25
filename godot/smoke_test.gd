@@ -102,7 +102,7 @@ func _run() -> void:
 		await create_timer(0.1).timeout
 		RenderingServer.force_draw()
 		root.get_texture().get_image().save_png("user://ami-habitat-lab308-exact.png")
-	# The BEIA panel should stay compact through live updates and keep the header usable.
+	# The compact BEIA panel keeps the timeline usable across live updates.
 	for i in range(view.picker.item_count):
 		if view.picker.get_item_metadata(i) == "beia":
 			view.picker.select(i)
@@ -116,10 +116,24 @@ func _run() -> void:
 		return
 	var expanded_height: float = view.sim_panel.size.y
 	disclosure.pressed.emit()
+	var timeline: HSlider = view.sim_time_slider
+	timeline.drag_started.emit()
+	timeline.value = 23 * 60 + 59
 	await create_timer(1.2).timeout
 	if (view.sim_summary.is_visible_in_tree() or view.sim_panel.size.y >= expanded_height
-			or not view.sim_run_button.is_visible_in_tree() or not disclosure.is_visible_in_tree()):
-		push_error("BEIA physics panel did not collapse to its header")
+			or not view.sim_run_button.is_visible_in_tree() or not disclosure.is_visible_in_tree()
+			or not timeline.is_visible_in_tree() or view.sim_time_label.text != "23:59"):
+		push_error("BEIA compact panel lost its controls or time preview")
+		quit(1)
+		return
+	timeline.drag_ended.emit(true)
+	await view.sim_request.request_completed
+	while view.busy:
+		await process_frame
+	await view._poll()
+	if (not view.status.text.begins_with("23:59:") or not view.lighting.night
+			or not view.last_state.simulator.running):
+		push_error("BEIA time jump did not update the clock and lighting while running")
 		quit(1)
 		return
 	if DisplayServer.get_name() != "headless":

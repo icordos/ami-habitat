@@ -263,6 +263,7 @@ static func mount(view) -> void:
 	layout.add_theme_constant_override("separation", 8)
 	view.sim_panel.add_child(layout)
 	var sim_head := row(layout, 8)
+	_add_timeline(view, layout)
 	var sim_box := VBoxContainer.new()
 	sim_box.add_theme_constant_override("separation", 8)
 	layout.add_child(sim_box)
@@ -316,7 +317,6 @@ static func mount(view) -> void:
 	sim_box.add_child(view.sim_auto_check)
 
 	var specs := [
-		["clock_hour", "Clock hour", 0.0, 23.95, 0.25, "h"],
 		["outdoor_temperature", "Outdoor temp", -10.0, 45.0, 0.5, "°C"],
 		["outdoor_humidity", "Outdoor humidity", 0.0, 100.0, 1.0, "%"],
 		["outdoor_pm25", "Outdoor PM2.5", 0.0, 200.0, 1.0, "µg/m³"],
@@ -351,6 +351,42 @@ static func mount(view) -> void:
 			val_lbl.text = "%.1f %s" % [float(v), unit] if step < 1.0 else "%.0f %s" % [float(v), unit])
 		sim_box.add_child(slider)
 		view.sim_sliders[key] = entry
+
+static func _add_timeline(view, parent: VBoxContainer) -> void:
+	var timeline := VBoxContainer.new()
+	timeline.add_theme_constant_override("separation", 2)
+	parent.add_child(timeline)
+	var heading := row(timeline, 6)
+	picture(heading, "clock", GOLD, 15)
+	var title := label("Time of day", 12, TEXT)
+	expand(title)
+	heading.add_child(title)
+	view.sim_time_label = label("00:00", 14, MINT, true)
+	heading.add_child(view.sim_time_label)
+
+	var slider := HSlider.new()
+	view.sim_time_slider = slider
+	slider.max_value = 24 * 60 - 1
+	slider.step = 1
+	slider.tick_count = 5
+	slider.scrollable = false
+	slider.focus_mode = Control.FOCUS_NONE
+	slider.custom_minimum_size.y = 22
+	slider.tooltip_text = "Drag to a time on the current simulated day"
+	slider.value_changed.connect(func(minutes):
+		view.sim_time_label.text = "%02d:%02d" % [floori(minutes / 60.0), int(minutes) % 60])
+	slider.drag_started.connect(func(): view.sim_time_dragging = true)
+	slider.drag_ended.connect(func(changed):
+		view.sim_time_dragging = false
+		if changed:
+			view._send_sim({"clock_hour": slider.value / 60.0}))
+	timeline.add_child(slider)
+
+	var scale := row(timeline, 0)
+	for hour in ["00:00", "06:00", "12:00", "18:00", "23:59"]:
+		if scale.get_child_count() > 0:
+			scale.add_spacer(false)
+		scale.add_child(label(hour, 11, MUTED))
 
 static func update_lighting_button(button: Button, night: bool) -> void:
 	button.icon = icon("sun" if night else "moon", GOLD if night else TEXT)

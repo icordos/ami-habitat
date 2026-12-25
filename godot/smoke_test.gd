@@ -102,9 +102,40 @@ func _run() -> void:
 		await create_timer(0.1).timeout
 		RenderingServer.force_draw()
 		root.get_texture().get_image().save_png("user://ami-habitat-lab308-exact.png")
+	# The BEIA panel should stay compact through live updates and keep the header usable.
+	for i in range(view.picker.item_count):
+		if view.picker.get_item_metadata(i) == "beia":
+			view.picker.select(i)
+			break
+	await view._load_selected()
+	await process_frame
+	var disclosure: Button = view.sim_panel.find_child("PhysicsDisclosure", true, false)
+	if not disclosure or not view.sim_summary.is_visible_in_tree():
+		push_error("BEIA physics controls did not open")
+		quit(1)
+		return
+	var expanded_height: float = view.sim_panel.size.y
+	disclosure.pressed.emit()
+	await create_timer(1.2).timeout
+	if (view.sim_summary.is_visible_in_tree() or view.sim_panel.size.y >= expanded_height
+			or not view.sim_run_button.is_visible_in_tree() or not disclosure.is_visible_in_tree()):
+		push_error("BEIA physics panel did not collapse to its header")
+		quit(1)
+		return
+	if DisplayServer.get_name() != "headless":
+		RenderingServer.force_draw()
+		root.get_texture().get_image().save_png("user://ami-habitat-beia-collapsed.png")
+	disclosure.pressed.emit()
+	await process_frame
+	await process_frame
+	if not view.sim_auto_check.is_visible_in_tree() or view.sim_panel.size.y < expanded_height:
+		push_error("BEIA physics controls did not expand")
+		quit(1)
+		return
+	var beia_revision: int = view.revision
 	view.picker.select(view.picker.item_count - 1)
 	await view._load_selected()
-	if view.revision <= first_revision:
+	if view.revision <= beia_revision:
 		push_error("Scenario switch did not replace the scene")
 		quit(1)
 		return

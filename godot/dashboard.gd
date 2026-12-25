@@ -23,7 +23,9 @@ const PATHS := {
 	"mission":"M6 22V3M6 4Q10 1 14 4Q18 7 21 4V15Q18 18 14 15Q10 12 6 15",
 	"keys":"M2 5H22V19H2ZM6 10H6.5M10 10H10.5M14 10H14.5M18 10H18.5M8 15H16",
 	"focus":"M8 3H3V8M16 3H21V8M3 16V21H8M21 16V21H16M12 9a3 3 0 1 0 .01 0",
-	"sim":"M4 17L10 11L14 15L20 7M16 7H20V11"
+	"sim":"M4 17L10 11L14 15L20 7M16 7H20V11",
+	"chevron_down":"M6 9L12 15L18 9",
+	"chevron_right":"M9 6L15 12L9 18"
 }
 static var icons := {}
 
@@ -254,13 +256,30 @@ static func mount(view) -> void:
 	context.add_child(view.interaction_feedback)
 	view.interaction_feedback.hide()
 
-	view.sim_panel = panel(ui, theme, Control.PRESET_TOP_LEFT, Rect2(20, 96, 336, 0), 14)
+	view.sim_panel = panel(ui, theme, Control.PRESET_TOP_LEFT, Rect2(20, 96, 0, 0), 14)
+	view.sim_panel.custom_minimum_size.x = 336
 	view.sim_panel.hide()
+	var layout := VBoxContainer.new()
+	layout.add_theme_constant_override("separation", 8)
+	view.sim_panel.add_child(layout)
+	var sim_head := row(layout, 8)
 	var sim_box := VBoxContainer.new()
 	sim_box.add_theme_constant_override("separation", 8)
-	view.sim_panel.add_child(sim_box)
-	var sim_head := row(sim_box, 8)
-	var sim_title := label("BEIA PHYSICS", 12, GOLD, true)
+	layout.add_child(sim_box)
+	var sim_title := Button.new()
+	sim_title.name = "PhysicsDisclosure"
+	sim_title.text = "BEIA PHYSICS"
+	sim_title.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	sim_title.focus_mode = Control.FOCUS_NONE
+	sim_title.add_theme_font_size_override("font_size", 12)
+	sim_title.add_theme_color_override("font_color", GOLD)
+	sim_title.icon = icon("chevron_down", GOLD, 18)
+	sim_title.tooltip_text = "Collapse physics controls"
+	sim_title.pressed.connect(func():
+		sim_box.visible = not sim_box.visible
+		sim_title.icon = icon("chevron_down" if sim_box.visible else "chevron_right", GOLD, 18)
+		sim_title.tooltip_text = "Collapse physics controls" if sim_box.visible else "Expand physics controls"
+		view.sim_panel.reset_size.call_deferred())
 	expand(sim_title)
 	sim_head.add_child(sim_title)
 	view.sim_run_button = Button.new()

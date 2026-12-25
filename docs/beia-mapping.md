@@ -48,3 +48,5 @@ curl -fsS -X POST -H 'Content-Type: application/json' \
 ```
 
 In Godot, the **BEIA Physics** panel lets you pause/resume, switch simulation speed (`1×`, `10×`, `60×`, `240×`), scrub the time of day, toggle diurnal auto-weather, or override outdoor conditions (overridden values are marked *pinned*) while the 3D scene lighting dynamically follows the simulated sun elevation.
+
+Click the **BEIA Physics** heading to collapse or expand the panel. Pause/Resume and Reset stay available in the header. The **Physics** toolbar button hides or shows the entire panel. Both controls leave the simulation running or paused as you set it.
